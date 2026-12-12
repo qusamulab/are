@@ -89,6 +89,8 @@ the modules each one remedies** — so a finding recommends a concrete fix and
 | [Play Integrity API](https://developer.android.com/google/play/integrity) | monitor | Google's server-verified device/app/account integrity — pair with the client root/repackage checks. |
 | [App Attest / DeviceCheck](https://developer.apple.com/documentation/devicecheck) | monitor | Apple's server-verified app attestation — pair with the client jailbreak/debugger checks. |
 
+Guides: [docs/](docs/README.md) — CI, plugins, monitor, per-platform walkthroughs.
+
 ## Quick start
 
 ```bash

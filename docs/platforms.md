@@ -1,0 +1,27 @@
+# Platform guides
+
+Every platform follows the same loop:
+`are diagnose` → read findings → `are protect --from-diagnosis` → wire per `WIRING.md` → `are monitor` → gate in CI.
+
+## Android
+1. `are diagnose app-release.apk` (manifest exposure, signing scheme, DEX obfuscation coverage, native hardening, pinning, secrets).
+2. `are protect ./android-src --platform android` emits Frida/root/debugger/repackage/emulator checks, Play Integrity client + server verifier stub, R8/pinning guidance.
+3. Verify the Play Integrity token **on your server** (nonce, package, signing cert digest, `MEETS_DEVICE_INTEGRITY`).
+4. Gate releases in CI with `--fail-on high`.
+
+## iOS
+1. `are diagnose MyApp.ipa` (ATS, keychain accessibility, class-dump exposure, pinning, hardening).
+2. `are protect ./ios-src --platform ios` emits jailbreak/debugger checks, ATS `NSPinnedDomains`, App Attest client + server stub.
+3. The App Attest stub **omits x5c chain validation** — implement it against Apple's root CA before relying on it.
+
+## Windows
+`are diagnose game.exe`: PE hardening (ASLR/DEP/CFG), .NET protector markers, anti-debug, integrity. Unity Mono (`Assembly-CSharp.dll`) is flagged; prefer IL2CPP + a native protector (`are tools -p windows`).
+
+## macOS
+`are diagnose MyApp` (Mach-O, fat supported): PIE, stripped symbols, hardened runtime/entitlements, code signature.
+
+## Web
+Point at the **build output** (`dist/`): source maps, JS obfuscation, Wasm name/DWARF sections, CSP, secrets in bundles, automation/devtools detection. Remember: anything shipped to a browser is readable; keep secrets server-side.
+
+## Runtimes
+Electron (asar: source maps, unpacked app, `.jsc` bytecode), Flutter (debug kernel blob, `--obfuscate`), Unity (Mono vs IL2CPP metadata) are covered by `common.*` modules and apply across platforms.
