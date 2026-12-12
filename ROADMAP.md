@@ -1,74 +1,98 @@
 # ARE Roadmap
 
-ARE's goal is broad: **cover every major platform and every RE tool/technique
-attackers use against it**, one `DefenseModule` at a time. Each module does some
-or all of diagnose / protect / monitor for one class of RE tooling.
+**Vision.** ARE is the definitive *defensive* counterpart to a reverse-engineering
+framework like [REA](https://github.com/morluto/rea). For any artifact you own,
+ARE should answer — with evidence — three questions, for every analysis vector a
+real attacker's toolchain brings to bear:
 
-Legend: ✅ done · 🚧 in progress · ⬜ planned
+1. **Diagnose** — how exposed am I, concretely, right now?
+2. **Protect** — raise the cost: emit hardening and wire in purpose-built tools.
+3. **Monitor** — detect, at runtime, when those tools are used against me.
 
-## Phase 0 — Engine (done)
+The guiding principle never changes: **client-side defenses only raise the
+attacker's cost; real trust decisions are made server-side.** ARE measures and
+improves that cost; it never claims an app is un-reversible.
 
-- ✅ Core types + `DefenseModule` interface
-- ✅ Module registry (plugin-style registration)
-- ✅ Scored diagnosis reports (`exposureScore`, JSON output)
-- ✅ CLI: `list`, `diagnose`, `protect`
+Each ARE analysis vector maps to something REA actually does:
 
-## Phase 1 — Android (first vertical slice)
+| REA vector | ARE answer |
+|---|---|
+| jadx / apktool / adb | Android frida/root/debugger/repackage/dex-obfuscation/packing/manifest |
+| lldb / Ghidra / IDA / Hopper / objc / swift | iOS & macOS anti-debug, symbol/class-dump exposure, codesign, binary hardening |
+| dnSpy / CIL | Windows .NET obfuscation |
+| Frida / Substrate / Xposed | hook detection (all platforms) |
+| JavaScript / sourceMaps / Electron / CDP | web source-map/obfuscation/devtools/secret-leak |
+| il2cpp / flutter / wasm | Unity/Flutter/Wasm exposure *(planned)* |
 
-Attacker tools: **Frida, jadx, apktool, Ghidra, root/Magisk, debuggers.**
+---
 
-- ✅ `android.frida-detection` — diagnose + protect (Kotlin + native JNI)
-- ⬜ `android.root-detection` — su/Magisk/known-paths checks
-- ⬜ `android.debugger-detection` — `Debug.isDebuggerConnected`, TracerPid
-- ⬜ `android.dex-obfuscation-check` — assess R8/ProGuard + name/string exposure
-- ⬜ `android.repackage-detection` — signature/APK-integrity verification
-- ⬜ `android.apk-scan` — decompile an APK directly (feed diagnose without source)
+## v0.1 — Engine & breadth ✅ (shipped)
 
-## Phase 2 — Desktop
+- Core engine: `DefenseModule` interface, registry, scored reports, shared
+  source-scan + `presenceModule` factory.
+- **21 modules** across Android, iOS, macOS, Windows, web, common — each with
+  `diagnose` and, where it applies, `protect`.
+- **Three pillars wired**: `diagnose`, `protect`, `monitor` (+ `list`, `tools`).
+- **Source *and* packaged-artifact input**: dependency-free ZIP reader + strings
+  extractor; APK/AAB/IPA/PE/Mach-O/ELF; platform auto-detected.
+- **Reports**: text, JSON, SARIF 2.1.0, self-contained HTML.
+- **Toolbelt**: module-linked catalog (qusamulab / third-party free & commercial
+  / platform attestation); findings recommend concrete fixes.
 
-### Windows
-Attacker tools: **x64dbg, IDA, Ghidra, dnSpy, Cheat Engine.**
-- ⬜ `windows.anti-debug` — `IsDebuggerPresent`, PEB, timing checks
-- ⬜ `windows.dotnet-obfuscation-check` — IL/name/string exposure (dnSpy readability)
-- ⬜ `windows.integrity-check` — code-section checksums, inline-hook detection
-- ⬜ `windows.memory-protection` — important-value encryption vs. Cheat Engine scans
+## v0.2 — Deep artifact analysis (next) 🔭
 
-### macOS
-Attacker tools: **Hopper, IDA, lldb, Frida.**
-- ⬜ `macos.anti-debug` — `ptrace(PT_DENY_ATTACH)`, `sysctl` P_TRACED
-- ⬜ `macos.symbol-exposure` — stripped-symbol / string-exposure assessment
-- ⬜ `macos.codesign-check` — signature & notarization verification
+Move past strings-based triage to *structural* facts, so artifact verdicts are
+authoritative rather than heuristic.
 
-## Phase 3 — iOS
+- [ ] **Android binary XML (AXML)** parser → read `AndroidManifest.xml` from an
+      APK. New `android.manifest-exposure` module: flags `android:debuggable`,
+      `allowBackup`, `usesCleartextTraffic`, and exported components.
+- [ ] **APK signing scheme** detection (v1/v2/v3) feeding `repackage-detection`.
+- [ ] **DEX obfuscation coverage** measured from the APK (names-obfuscated ratio),
+      so `dex-obfuscation-check` works on a built artifact, not only Gradle.
+- [ ] **Native binary facts** (`core/binfacts.ts`): Mach-O / PE / ELF header parse
+      for PIE/ASLR, NX, stack canaries, stripped symbol table, RELRO, and
+      (Mach-O) `LC_CODE_SIGNATURE` + embedded entitlements. Upgrades
+      `macos.symbol-exposure` / `codesign-check` and adds a cross-platform
+      `*.binary-hardening` module.
+- [ ] **PE .NET metadata** detection (CLR header) to confirm the .NET module path.
 
-Attacker tools: **Frida, Cycript, class-dump, lldb, jailbreak.**
-- ⬜ `ios.jailbreak-detection` — known paths, sandbox escape, URL schemes
-- ⬜ `ios.debugger-detection` — `ptrace`/`sysctl` anti-debug
-- ⬜ `ios.class-dump-exposure` — Obj-C/Swift metadata exposure assessment
-- ⬜ `ios.repackage-detection` — re-sign / provisioning-profile checks
+## v0.3 — CI-grade gating & reporting 🚦
 
-## Phase 4 — Cross-platform ("common") & web
+- [ ] `are diagnose --fail-on <severity>` and `--max-score <n>` → non-zero exit.
+- [ ] Baseline diff: `--baseline report.json` fails only on *regressions*.
+- [ ] Markdown report output; documented JSON schema.
+- [ ] `are.config.json` (platform, module allow/deny, thresholds) + `.areignore`.
+- [ ] `are init` scaffolds config and a CI workflow.
 
-- ⬜ `common.hook-detection` — detect inline/IAT/PLT hooks generically
-- ⬜ `common.value-protection` — encrypted / split / honeypot in-memory values
-- ⬜ `web.js-obfuscation-check` — bundle readability, source-map exposure
-- ⬜ `web.devtools-detection` — Electron / browser devtools-open detection
+## v0.4 — Coverage expansion 🧩
 
-## Phase 5 — Workflow & integration
+- [ ] Runtimes REA targets: **Unity/IL2CPP**, **Flutter**, **WebAssembly**,
+      **Electron (asar)** exposure modules.
+- [ ] web: **secret/API-key leak** scan in bundles, **CSP** check, CDP/automation
+      detection.
+- [ ] Android: emulator detection, SSL-pinning check. iOS: SSL pinning, keychain
+      /pasteboard exposure.
 
-- ⬜ **Monitor mode** — runtime telemetry format shared by all detection modules,
-  with a server-side "make the real decision here" reference design
-- ⬜ **Before/after scoring** — run a RE tool against the artifact and quantify how
-  much `protect` raised the cost (direct comparison with a RE framework)
-- ⬜ HTML / Markdown report export
-- ⬜ CI integration (`are diagnose --fail-over <score>`)
-- ⬜ MCP server, so an AI agent can drive ARE the way one drives a RE framework
+## v0.5 — Protect depth 🛡️
 
-## How to add a module
+- [ ] `are protect --from-diagnosis` — emit only what the diagnosis found missing.
+- [ ] Attestation server-verification stubs (Play Integrity / App Attest).
+- [ ] Combined wiring guide + an index of everything emitted.
 
-1. Create `src/modules/<platform>/<id>.ts` implementing `DefenseModule`.
-2. Register it in `src/modules/index.ts`.
-3. Add a test under the same folder.
+## v0.6 — Monitor depth 📡
 
-That's the whole extension surface — the CLI, registry, and reporting pick it up
-automatically.
+- [ ] Ingest auth token; signed events.
+- [ ] Forward events to a real backend (Kohaku) via webhook.
+- [ ] Per-event severity scoring, rate/anomaly surfacing, minimal dashboard.
+
+## v1.0 — Hardening & polish 🏁
+
+- [ ] Robustness on large artifacts: ZIP64, fat Mach-O slice selection, limits.
+- [ ] Plugin API so external/private modules register without forking.
+- [ ] Docs site + end-to-end guides per platform.
+
+---
+
+*Checked boxes move to the shipped section as they land. This file is the source
+of truth for direction; the README documents what works today.*

@@ -163,6 +163,14 @@ Artifact inspection is strings-based triage, not full decompilation: it tells
 you whether a class of defense is present, not line-by-line what an attacker
 would see. For deep static/dynamic analysis, pair with shingan (see `are tools`).
 
+## Roadmap
+
+See [ROADMAP.md](./ROADMAP.md) for where ARE is headed — next up is **v0.2: deep
+artifact analysis** (binary `AndroidManifest.xml` parsing, APK signing-scheme
+detection, DEX obfuscation-coverage measurement, and Mach-O/PE/ELF header facts),
+then CI-grade gating, broader runtime coverage (Unity/Flutter/Wasm/Electron),
+and deeper protect/monitor.
+
 ## License
 
 MIT
