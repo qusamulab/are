@@ -1,5 +1,11 @@
 import { promises as fs, type Dirent } from "node:fs";
 import path from "node:path";
+import {
+  detectKind,
+  readArtifactUnits,
+  type ArtifactKind,
+  type ScanUnit,
+} from "./artifact.js";
 import type {
   DefenseModule,
   Finding,
@@ -127,6 +133,35 @@ export interface ScanResult {
   hits: string[];
 }
 
+/** Match a set of pre-loaded scan units against case-insensitive indicators. */
+export function matchUnits(units: ScanUnit[], indicators: string[]): ScanResult {
+  const needles = indicators.map((i) => i.toLowerCase());
+  const matched: string[] = [];
+  const hits = new Set<string>();
+  for (const unit of units) {
+    const text = unit.text.toLowerCase();
+    if (!text) continue;
+    let unitMatched = false;
+    for (let i = 0; i < needles.length; i++) {
+      if (text.includes(needles[i])) {
+        hits.add(indicators[i]);
+        unitMatched = true;
+      }
+    }
+    if (unitMatched) matched.push(unit.name);
+  }
+  return { filesScanned: units.length, matched, hits: [...hits] };
+}
+
+async function readSourceUnits(root: string, files: string[]): Promise<ScanUnit[]> {
+  const units: ScanUnit[] = [];
+  for (const file of files) {
+    const text = await fs.readFile(file, "utf8").catch(() => "");
+    if (text) units.push({ name: path.relative(root, file), text });
+  }
+  return units;
+}
+
 /**
  * Scan a source tree for case-insensitive `indicators`. Returns which files
  * matched and which indicators fired. Used both to confirm a defense is present
@@ -138,22 +173,60 @@ export async function scanSource(
   options: WalkOptions = {},
 ): Promise<ScanResult> {
   const files = await walkSource(root, options);
-  const needles = indicators.map((i) => i.toLowerCase());
-  const matched: string[] = [];
-  const hits = new Set<string>();
-  for (const file of files) {
-    const text = (await fs.readFile(file, "utf8").catch(() => "")).toLowerCase();
-    if (!text) continue;
-    let fileMatched = false;
-    for (let i = 0; i < needles.length; i++) {
-      if (text.includes(needles[i])) {
-        hits.add(indicators[i]);
-        fileMatched = true;
-      }
-    }
-    if (fileMatched) matched.push(path.relative(root, file));
+  return matchUnits(await readSourceUnits(root, files), indicators);
+}
+
+export interface TargetScan {
+  /** Resolved artifact kind ("source-dir" for a directory). */
+  kind: ArtifactKind | "missing";
+  /** True when the target could actually be inspected. */
+  scannable: boolean;
+  result: ScanResult;
+  /** Optional reason the target couldn't be scanned. */
+  hint?: string;
+}
+
+const EMPTY_RESULT: ScanResult = { filesScanned: 0, matched: [], hits: [] };
+
+/**
+ * Scan a {@link Target} for indicators, transparently handling a source
+ * directory OR a packaged artifact (APK/AAB/IPA/PE/Mach-O/ELF). This is what
+ * lets detection modules work against a built artifact, not just source.
+ */
+export async function scanTarget(
+  target: Target,
+  indicators: string[],
+  options: WalkOptions = {},
+): Promise<TargetScan> {
+  const stat = await fs.stat(target.path).catch(() => null);
+  if (!stat) return { kind: "missing", scannable: false, result: EMPTY_RESULT };
+
+  const kind = await detectKind(target.path, stat.isDirectory());
+  if (kind === "source-dir") {
+    const files = await walkSource(target.path, options);
+    const units = await readSourceUnits(target.path, files);
+    return { kind, scannable: true, result: matchUnits(units, indicators) };
   }
-  return { filesScanned: files.length, matched, hits: [...hits] };
+  if (kind === "unknown") {
+    return { kind, scannable: false, result: EMPTY_RESULT };
+  }
+  try {
+    const units = await readArtifactUnits(target.path, kind);
+    return { kind, scannable: true, result: matchUnits(units, indicators) };
+  } catch (err) {
+    return {
+      kind,
+      scannable: false,
+      result: EMPTY_RESULT,
+      hint: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+/** Human label for what was scanned, for finding evidence. */
+export function scannedLabel(scan: TargetScan): string {
+  const unit = scan.kind === "source-dir" ? "source file" : `${scan.kind} member`;
+  return `scanned ${scan.result.filesScanned} ${unit}(s)`;
 }
 
 /** Classify a target path; returns a short-circuit Finding when it can't be scanned. */
@@ -261,20 +334,38 @@ export function presenceModule(config: PresenceModuleConfig): DefenseModule {
     },
 
     async diagnose(target: Target): Promise<Finding[]> {
-      const guard = await guardTarget(
-        target,
-        config.id,
-        config.platform,
-        config.threats,
-        nonDirHint,
-      );
-      if (guard) return [guard];
-
-      const scan = await scanSource(target.path, config.indicators, {
+      const scan = await scanTarget(target, config.indicators, {
         extensions: config.extensions,
       });
 
-      if (scan.matched.length === 0) {
+      if (scan.kind === "missing") {
+        return [
+          {
+            id: `${config.id}.target-missing`,
+            title: "Target path not found",
+            platform: config.platform,
+            severity: "info",
+            description: `Could not read target at ${target.path}.`,
+            threats: config.threats,
+          },
+        ];
+      }
+      if (!scan.scannable) {
+        return [
+          {
+            id: `${config.id}.unsupported-target`,
+            title: "Target could not be inspected",
+            platform: config.platform,
+            severity: "info",
+            description: scan.hint
+              ? `Could not inspect ${scan.kind} artifact: ${scan.hint}. ${nonDirHint}`
+              : nonDirHint,
+            threats: config.threats,
+          },
+        ];
+      }
+
+      if (scan.result.matched.length === 0) {
         return [
           {
             id: `${config.id}.missing`,
@@ -283,7 +374,7 @@ export function presenceModule(config: PresenceModuleConfig): DefenseModule {
             severity: config.missingSeverity,
             description: config.missingDescription,
             threats: config.threats,
-            evidence: [`scanned ${scan.filesScanned} source file(s), 0 matched`],
+            evidence: [`${scannedLabel(scan)}, 0 matched`],
             remediation: config.emit
               ? `Run \`are protect --module ${config.id}\`.`
               : undefined,
@@ -299,7 +390,7 @@ export function presenceModule(config: PresenceModuleConfig): DefenseModule {
           severity: "info",
           description: config.presentDescription,
           threats: config.threats,
-          evidence: scan.matched.slice(0, 20),
+          evidence: scan.result.matched.slice(0, 20),
         },
       ];
     },

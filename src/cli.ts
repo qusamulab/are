@@ -2,10 +2,23 @@
 import { Command } from "commander";
 import pc from "picocolors";
 import path from "node:path";
+import { createServer } from "node:http";
+import { appendFile, mkdir, readFile, writeFile, stat as st } from "node:fs/promises";
+import {
+  parseEvent,
+  parseJsonl,
+  summarize,
+  formatSummary,
+  toJsonl,
+  EventValidationError,
+  type ThreatEvent,
+} from "./core/monitor.js";
 import { registry } from "./core/registry.js";
 import { registerBuiltins } from "./modules/index.js";
-import { buildReport, sortFindings } from "./core/report.js";
-import { TOOLBELT, toolsFor } from "./core/toolbelt.js";
+import { buildReport, sortFindings, toSarif, toHtml } from "./core/report.js";
+import { detectKind, platformForKind } from "./core/artifact.js";
+import { TOOLBELT, toolsFor, toolsForModule } from "./core/toolbelt.js";
+import type { ExternalTool } from "./core/toolbelt.js";
 import type { Finding, Platform, Target } from "./core/types.js";
 
 registerBuiltins();
@@ -39,6 +52,15 @@ function printFinding(f: Finding): void {
   if (f.threats.length) console.log(pc.gray(`  threats: ${f.threats.join(", ")}`));
   if (f.evidence?.length) console.log(pc.gray(`  evidence: ${f.evidence.join(", ")}`));
   if (f.remediation) console.log(pc.green(`  fix: ${f.remediation}`));
+  // Surface concrete tools that remedy this finding's module (actionable only
+  // when there's something to fix, so we skip info-level confirmations).
+  if (f.severity !== "info") {
+    const moduleId = f.id.split(".").slice(0, 2).join(".");
+    const tools = toolsForModule(moduleId);
+    if (tools.length) {
+      console.log(pc.blue(`  tools: ${tools.map((t) => t.name).join(", ")}`));
+    }
+  }
   console.log();
 }
 
@@ -87,29 +109,76 @@ program
       diagnose: pc.cyan,
       monitor: pc.magenta,
     };
-    for (const t of tools) {
-      console.log(
-        `${pc.bold(t.name)} ${stageColor[t.stage](`[${t.stage}]`)} ${pc.gray(`(${t.platforms.join(", ")})`)}`,
-      );
-      console.log(`  ${t.summary}`);
-      console.log(pc.gray(`  counters: ${t.counters.join(", ")}`));
-      console.log(pc.blue(`  ${t.repo}`));
-      console.log();
+    const vendorLabel: Record<ExternalTool["vendor"], string> = {
+      qusamulab: "qusamulab stack",
+      "third-party": "third-party",
+      platform: "platform attestation",
+    };
+    const vendors: ExternalTool["vendor"][] = ["qusamulab", "third-party", "platform"];
+    for (const vendor of vendors) {
+      const group = tools.filter((t) => t.vendor === vendor);
+      if (group.length === 0) continue;
+      console.log(pc.bold(pc.underline(`\n${vendorLabel[vendor]}`)));
+      for (const t of group) {
+        const cost = t.free ? pc.gray("free") : pc.yellow("commercial");
+        console.log(
+          `${pc.bold(t.name)} ${stageColor[t.stage](`[${t.stage}]`)} ${cost} ${pc.gray(`(${t.platforms.join(", ")})`)}`,
+        );
+        console.log(`  ${t.summary}`);
+        console.log(pc.gray(`  counters: ${t.counters.join(", ")}`));
+        console.log(pc.gray(`  modules:  ${t.modules.join(", ")}`));
+        console.log(pc.blue(`  ${t.repo}`));
+        console.log();
+      }
     }
   });
 
 program
   .command("diagnose")
   .description("Scan a target and report how exposed it is to RE tooling")
-  .argument("<path>", "path to the app source dir or artifact")
-  .requiredOption("-p, --platform <platform>", "target platform")
-  .option("-k, --kind <kind>", "target kind (apk, ipa, source-dir, ...)", "source-dir")
+  .argument("<path>", "path to the app source dir or artifact (.apk/.ipa/.exe/.so/…)")
+  .option("-p, --platform <platform>", "target platform (auto-detected for known artifacts)")
+  .option("-k, --kind <kind>", "target kind (apk, ipa, source-dir, ...)")
   .option("--json", "output the report as JSON")
-  .action(async (targetPath: string, opts: { platform: string; kind: string; json?: boolean }) => {
+  .option("--sarif <file>", "write a SARIF 2.1.0 report to <file>")
+  .option("--html <file>", "write an HTML report to <file>")
+  .action(
+    async (
+      targetPath: string,
+      opts: {
+        platform?: string;
+        kind?: string;
+        json?: boolean;
+        sarif?: string;
+        html?: string;
+      },
+    ) => {
+    const resolvedPath = path.resolve(targetPath);
+
+    // Auto-detect platform/kind from the artifact when not given.
+    const stat = await st(resolvedPath).catch(() => null);
+    const detectedKind = stat ? await detectKind(resolvedPath, stat.isDirectory()) : "unknown";
+    let platform: Platform;
+    if (opts.platform) {
+      platform = parsePlatform(opts.platform);
+    } else {
+      const inferred = platformForKind(detectedKind);
+      if (!inferred) {
+        console.error(
+          pc.red(
+            `Could not infer platform from "${targetPath}" (kind=${detectedKind}). Pass --platform.`,
+          ),
+        );
+        process.exitCode = 1;
+        return;
+      }
+      platform = inferred;
+    }
+
     const target: Target = {
-      path: path.resolve(targetPath),
-      platform: parsePlatform(opts.platform),
-      kind: opts.kind,
+      path: resolvedPath,
+      platform,
+      kind: opts.kind ?? detectedKind,
     };
     const modules = registry.applicableTo(target);
     const findings: Finding[] = [];
@@ -118,9 +187,20 @@ program
     }
     const report = buildReport(target, sortFindings(findings), modules.length);
 
+    if (opts.sarif) {
+      await writeFile(path.resolve(opts.sarif), JSON.stringify(toSarif(report), null, 2), "utf8");
+      console.log(pc.green(`wrote SARIF report to ${opts.sarif}`));
+    }
+    if (opts.html) {
+      await writeFile(path.resolve(opts.html), toHtml(report), "utf8");
+      console.log(pc.green(`wrote HTML report to ${opts.html}`));
+    }
     if (opts.json) {
       console.log(JSON.stringify(report, null, 2));
       return;
+    }
+    if ((opts.sarif || opts.html) && findings.length === 0) {
+      // reports already written; still print a short summary below
     }
     console.log(pc.bold(`\nARE diagnosis — ${target.path}`));
     console.log(pc.gray(`platform=${target.platform} kind=${target.kind} modules=${modules.length}\n`));
@@ -185,6 +265,106 @@ program
         for (const s of result.manualSteps ?? []) console.log(pc.yellow(`  todo: ${s}`));
         console.log();
       }
+    },
+  );
+
+program
+  .command("monitor")
+  .description(
+    "Collect & aggregate runtime detection events reported by instrumented apps",
+  )
+  .option("-P, --port <n>", "ingest port for POSTed events", "7879")
+  .option("-H, --host <host>", "bind address", "127.0.0.1")
+  .option("-o, --out <file>", "append received events as JSON Lines", ".are-out/events.jsonl")
+  .option("--report <file>", "print an aggregated report from a saved JSONL file and exit")
+  .action(
+    async (opts: { port: string; host: string; out: string; report?: string }) => {
+      // Offline report mode: summarise a previously captured file.
+      if (opts.report) {
+        const text = await readFile(path.resolve(opts.report), "utf8");
+        const events = parseJsonl(text);
+        console.log(pc.bold(`\nARE monitor report — ${opts.report}\n`));
+        for (const line of formatSummary(summarize(events))) console.log(line);
+        console.log();
+        return;
+      }
+
+      const port = Number(opts.port);
+      if (!Number.isInteger(port) || port <= 0 || port > 65535) {
+        console.error(pc.red(`Invalid port "${opts.port}".`));
+        process.exitCode = 1;
+        return;
+      }
+      const outPath = path.resolve(opts.out);
+      await mkdir(path.dirname(outPath), { recursive: true });
+
+      const events: ThreatEvent[] = [];
+
+      const server = createServer((req, res) => {
+        if (req.method === "GET") {
+          res.writeHead(200, { "content-type": "text/plain" });
+          res.end(
+            `ARE monitor\nPOST runtime detection events here as JSON:\n` +
+              `{ "app": "com.example", "platform": "android", "module": "android.frida-detection", "indicators": ["frida-in-maps"], "deviceId": "opaque", "ts": "ISO-8601" }\n` +
+              `received so far: ${events.length}\n`,
+          );
+          return;
+        }
+        if (req.method !== "POST") {
+          res.writeHead(405).end("method not allowed");
+          return;
+        }
+        let body = "";
+        let tooBig = false;
+        req.on("data", (chunk) => {
+          body += chunk;
+          if (body.length > 1_000_000) {
+            tooBig = true;
+            res.writeHead(413).end('{"error":"payload too large"}');
+            req.destroy();
+          }
+        });
+        req.on("end", async () => {
+          if (tooBig) return;
+          try {
+            const event = parseEvent(JSON.parse(body));
+            events.push(event);
+            await appendFile(outPath, toJsonl(event) + "\n", "utf8");
+            const color = SEVERITY_COLOR.high;
+            console.log(
+              `${color(`[${event.platform}]`)} ${pc.bold(event.app)} ${pc.gray(event.module)} ← ${event.indicators.join(", ")}` +
+                (event.deviceId ? pc.gray(`  (${event.deviceId})`) : ""),
+            );
+            res.writeHead(202, { "content-type": "application/json" }).end('{"ok":true}');
+          } catch (err) {
+            const msg = err instanceof EventValidationError ? err.message : "invalid JSON";
+            res.writeHead(400, { "content-type": "application/json" }).end(
+              JSON.stringify({ error: msg }),
+            );
+          }
+        });
+      });
+
+      const shutdown = () => {
+        console.log(pc.bold(`\n\nARE monitor summary (${events.length} event(s)):\n`));
+        for (const line of formatSummary(summarize(events))) console.log(line);
+        console.log(pc.gray(`\nsaved to ${outPath}`));
+        server.close(() => process.exit(0));
+      };
+      process.on("SIGINT", shutdown);
+      process.on("SIGTERM", shutdown);
+
+      server.listen(port, opts.host, () => {
+        console.log(
+          pc.bold(`ARE monitor listening on http://${opts.host}:${port}`) +
+            pc.gray(`  (Ctrl-C for summary; appending to ${outPath})`),
+        );
+        console.log(
+          pc.gray(
+            "Point your app's detection callbacks here, or forward events to a real backend (see `are tools`, e.g. Kohaku).\n",
+          ),
+        );
+      });
     },
   );
 

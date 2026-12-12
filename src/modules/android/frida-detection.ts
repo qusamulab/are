@@ -1,5 +1,4 @@
-import { promises as fs, type Dirent } from "node:fs";
-import path from "node:path";
+import { emitFiles, scanTarget, scannedLabel } from "../../core/scan.js";
 import type {
   DefenseModule,
   Finding,
@@ -21,19 +20,6 @@ import type {
  * monitor, with real trust decisions made server-side.
  */
 
-/** Source-ish extensions worth scanning for existing detection code. */
-const TEXT_EXTENSIONS = new Set([
-  ".kt",
-  ".java",
-  ".c",
-  ".cc",
-  ".cpp",
-  ".h",
-  ".smali",
-  ".txt",
-  ".gradle",
-]);
-
 /** Heuristic indicators that *some* Frida detection is already present. */
 const DETECTION_INDICATORS = [
   "frida",
@@ -44,28 +30,6 @@ const DETECTION_INDICATORS = [
   "27042", // default frida-server port
   "LIBFRIDA",
 ];
-
-const MAX_FILES = 5000;
-
-async function walk(dir: string, acc: string[]): Promise<void> {
-  if (acc.length >= MAX_FILES) return;
-  let entries: Dirent[];
-  try {
-    entries = await fs.readdir(dir, { withFileTypes: true });
-  } catch {
-    return;
-  }
-  for (const entry of entries) {
-    if (acc.length >= MAX_FILES) return;
-    if (entry.name === "node_modules" || entry.name === ".git") continue;
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      await walk(full, acc);
-    } else if (TEXT_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) {
-      acc.push(full);
-    }
-  }
-}
 
 const KOTLIN_SNIPPET = `package security.are
 
@@ -145,8 +109,9 @@ export const androidFridaDetection: DefenseModule = {
   },
 
   async diagnose(target: Target): Promise<Finding[]> {
-    const stat = await fs.stat(target.path).catch(() => null);
-    if (!stat) {
+    const scan = await scanTarget(target, DETECTION_INDICATORS);
+
+    if (scan.kind === "missing") {
       return [
         {
           id: "android.frida-detection.target-missing",
@@ -158,34 +123,22 @@ export const androidFridaDetection: DefenseModule = {
         },
       ];
     }
-
-    // APK inspection needs decompilation (planned); for now scan source trees.
-    if (!stat.isDirectory()) {
+    if (!scan.scannable) {
       return [
         {
-          id: "android.frida-detection.apk-scan-unsupported",
-          title: "APK scanning not yet implemented",
+          id: "android.frida-detection.unsupported-target",
+          title: "Target could not be inspected",
           platform: "android",
           severity: "info",
-          description:
-            "Point ARE at the app's source directory for now. Direct APK/DEX inspection (via decompilation) is planned.",
+          description: scan.hint
+            ? `Could not inspect ${scan.kind} artifact: ${scan.hint}. Point ARE at the app source or a .apk/.aab.`
+            : "Point ARE at the app's source directory or a .apk/.aab artifact.",
           threats: this.threats,
         },
       ];
     }
 
-    const files: string[] = [];
-    await walk(target.path, files);
-    const evidence: string[] = [];
-    for (const file of files) {
-      const text = await fs.readFile(file, "utf8").catch(() => "");
-      const lower = text.toLowerCase();
-      if (DETECTION_INDICATORS.some((i) => lower.includes(i.toLowerCase()))) {
-        evidence.push(path.relative(target.path, file));
-      }
-    }
-
-    if (evidence.length === 0) {
+    if (scan.result.matched.length === 0) {
       return [
         {
           id: "android.frida-detection.missing",
@@ -193,9 +146,9 @@ export const androidFridaDetection: DefenseModule = {
           platform: "android",
           severity: "high",
           description:
-            "No Frida-detection indicators were found in the source tree. Frida can attach and hook the app with no resistance, making runtime analysis and tampering straightforward.",
+            "No Frida-detection indicators were found. Frida can attach and hook the app with no resistance, making runtime analysis and tampering straightforward.",
           threats: this.threats,
-          evidence: [`scanned ${files.length} source file(s), 0 matched`],
+          evidence: [`${scannedLabel(scan)}, 0 matched`],
           remediation: "Run `are protect --module android.frida-detection`.",
         },
       ];
@@ -210,30 +163,25 @@ export const androidFridaDetection: DefenseModule = {
         description:
           "Found references that look like Frida-detection logic. Verify they run early, repeat at runtime, and report to the server rather than only acting locally.",
         threats: this.threats,
-        evidence,
+        evidence: scan.result.matched.slice(0, 20),
       },
     ];
   },
 
   async protect(
-    target: Target,
+    _target: Target,
     options: ProtectOptions,
   ): Promise<ProtectResult> {
-    const outDir = path.resolve(options.outDir, "android", "frida-detection");
-    const kotlinPath = path.join(outDir, "FridaDetection.kt");
-    const nativePath = path.join(outDir, "are_frida_detect.c");
-
-    if (!options.dryRun) {
-      await fs.mkdir(outDir, { recursive: true });
-      await fs.writeFile(kotlinPath, KOTLIN_SNIPPET, "utf8");
-      await fs.writeFile(nativePath, NATIVE_SNIPPET, "utf8");
-    }
+    const written = await emitFiles(options, ["android", "frida-detection"], {
+      "FridaDetection.kt": KOTLIN_SNIPPET,
+      "are_frida_detect.c": NATIVE_SNIPPET,
+    });
 
     return {
       moduleId: this.id,
       summary:
         "Emitted Kotlin and native (JNI) Frida-detection snippets. Wire both into app start and a periodic check.",
-      written: options.dryRun ? [] : [kotlinPath, nativePath],
+      written,
       manualSteps: [
         "Call FridaDetection.check() on app launch and periodically (e.g. every 30s on a background thread).",
         "Build are_frida_detect.c into your existing native library and call are_frida_scan() from JNI_OnLoad.",

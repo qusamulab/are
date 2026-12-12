@@ -25,7 +25,7 @@ src/
                # the source-scan/presence-module factory, and the toolbelt
   modules/     # defense modules (one class of RE tooling each)
     android/ ios/ macos/ windows/ web/ common/
-  cli.ts       # are diagnose | protect | list | tools
+  cli.ts       # are diagnose | protect | monitor | list | tools
 ```
 
 Each module implements a common `DefenseModule` interface (`diagnose`, optional
@@ -52,8 +52,11 @@ tooling. Each row is a registered module (`are list`):
 ### Toolbelt — integrating real hardening tools
 
 ARE's own `protect` modules emit lightweight, source-level checks. For serious
-protection it points you at purpose-built tools and can emit their config
-(`are tools`):
+protection it points you at purpose-built tools, tagged by vendor and **linked to
+the modules each one remedies** — so a finding recommends a concrete fix and
+`are tools` lists your options (grouped qusamulab / third-party / platform):
+
+**qusamulab stack**
 
 | Tool | Stage | What it does |
 |------|-------|--------------|
@@ -62,6 +65,29 @@ protection it points you at purpose-built tools and can emit their config
 | [android-obfuscheck](https://github.com/qusamulab/android-obfuscheck) | diagnose | CI gate measuring R8/ProGuard coverage. `are protect -m android.dex-obfuscation-check` emits a GitHub Action. |
 | [shingan](https://github.com/qusamulab/shingan) | diagnose | Static+dynamic RE-exposure analysis → OWASP MASVS / SARIF. |
 | [Kohaku](https://github.com/qusamulab/kohaku) | monitor | Client SDK + server for the server-side trust decision ARE's checks should feed. |
+
+**third-party (free / open-source)**
+
+| Tool | Stage | What it does |
+|------|-------|--------------|
+| [freeRASP](https://github.com/talsec/Free-RASP-Community) (Talsec) | monitor | Open-source RASP SDK (Android/iOS/Flutter/RN/Unity): root/jailbreak, debugger, emulator and **hook (Frida)** callbacks + monitoring. |
+| [Tigress](https://tigress.wtf) | protect | Source-to-source C obfuscator (virtualization, CFG flattening) — alternative/complement to an LLVM pass. |
+| [Obfuscapk](https://github.com/ClaudiuGeorgiu/Obfuscapk) | protect | Black-box APK obfuscator when source-level R8 isn't enough. |
+| [SwiftShield](https://github.com/rockbruno/swiftshield) | protect | Swift/Obj-C name obfuscator — shrinks class-dump / symbol exposure. |
+| [ConfuserEx](https://github.com/mkaring/ConfuserEx) | protect | .NET obfuscator (renaming, control-flow, string enc, anti-tamper). |
+| [javascript-obfuscator](https://github.com/javascript-obfuscator/javascript-obfuscator) | protect | JS string-array + control-flow flattening beyond plain terser minification. |
+| [Hikari (OLLVM)](https://github.com/HikariObfuscator/Hikari) | protect | Open-source Obfuscator-LLVM derivative for native targets. |
+| [DexGuard / iXGuard](https://www.guardsquare.com/) (GuardSquare) | protect | **Commercial** mobile obfuscation + RASP for Android/iOS. |
+| [Jscrambler](https://jscrambler.com/) | protect | **Commercial** polymorphic JS protection + self-defending/RASP. |
+| [Dotfuscator](https://www.preemptive.com/products/dotfuscator/) | protect | **Commercial** .NET obfuscation + tamper/debug detection. |
+
+**platform attestation (server-verified)**
+
+| Tool | Stage | What it does |
+|------|-------|--------------|
+| [R8 / ProGuard](https://developer.android.com/build/shrink-code) | protect | Android's built-in shrinker/obfuscator — the zero-cost baseline. |
+| [Play Integrity API](https://developer.android.com/google/play/integrity) | monitor | Google's server-verified device/app/account integrity — pair with the client root/repackage checks. |
+| [App Attest / DeviceCheck](https://developer.apple.com/documentation/devicecheck) | monitor | Apple's server-verified app attestation — pair with the client jailbreak/debugger checks. |
 
 ## Quick start
 
@@ -79,10 +105,36 @@ are tools --platform android
 are diagnose ./path/to/app --platform android
 are diagnose ./path/to/webapp/dist --platform web --json
 
+# …or point it straight at a packaged artifact — platform is auto-detected
+are diagnose ./app-release.apk          # → android (scans classes.dex, lib/*.so, manifest)
+are diagnose ./MyApp.ipa                # → ios
+are diagnose ./game.exe                 # → windows (PE strings)
+are diagnose ./libnative.so             # → ELF strings
+
+# Export a report for CI / sharing
+are diagnose ./app-release.apk --sarif are.sarif   # GitHub Code Scanning
+are diagnose ./app-release.apk --html  are.html    # self-contained page
+
 # Emit hardening into ./.are-out
 are protect ./path/to/app --platform android              # all applicable modules
 are protect ./path/to/app --platform android --module android.frida-detection
 are protect ./path/to/app --platform android --module common.kagura-obfuscation --dry-run
+
+# Monitor: collect the runtime detection events the emitted checks report
+are monitor --port 7879                 # ingest POSTed events, Ctrl-C for a summary
+are monitor --report .are-out/events.jsonl   # aggregate a saved capture, offline
+```
+
+The checks ARE emits all end by reporting hits to your server for the real
+trust decision. `are monitor` is a zero-dependency reference ingest for exactly
+those reports — POST JSON events to it and it aggregates by app / module /
+indicator. In production, forward the same events to a real backend (e.g.
+Kohaku; see `are tools`). Event shape:
+
+```json
+{ "app": "com.example", "platform": "android",
+  "module": "android.frida-detection", "indicators": ["frida-in-maps"],
+  "deviceId": "opaque-id", "ts": "2026-01-01T00:00:00Z" }
 ```
 
 During development you can skip the build step with `npm run dev -- <args>`
@@ -94,11 +146,22 @@ During development you can skip the build step with `npm run dev -- <args>`
 
 ## Status
 
-Implemented: core engine, scored diagnosis reports, the shared source-scan /
-`presenceModule` factory, the external-tool toolbelt, and **21 modules across
-Android, iOS, macOS, Windows, web and common** — each with `diagnose` and, where
-it applies, `protect`. Direct packaged-artifact inspection (APK/IPA/PE/Mach-O
-decompilation) is the next step; today the modules scan source/build trees.
+Implemented and usable end-to-end:
+
+- **All three pillars** — `diagnose`, `protect`, `monitor` — plus `list` and `tools`.
+- **21 modules** across Android, iOS, macOS, Windows, web and common, each with
+  `diagnose` and (where it applies) `protect`.
+- **Source *and* packaged-artifact inspection** — point ARE at a source/build
+  tree or straight at a `.apk`/`.aab`/`.ipa`/`.exe`/`.dll`/Mach-O/`.so`; a
+  dependency-free ZIP reader + strings scanner inspects the relevant members,
+  and the platform is auto-detected from the artifact.
+- **Reports** as text, `--json`, `--sarif` (GitHub Code Scanning) and `--html`.
+- A module-linked **toolbelt** (qusamulab, third-party free/commercial, platform
+  attestation) so each finding points to a concrete fix.
+
+Artifact inspection is strings-based triage, not full decompilation: it tells
+you whether a class of defense is present, not line-by-line what an attacker
+would see. For deep static/dynamic analysis, pair with shingan (see `are tools`).
 
 ## License
 

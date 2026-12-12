@@ -1,15 +1,43 @@
 import { describe, it, expect } from "vitest";
-import { TOOLBELT, toolsFor, tool, recommend } from "./toolbelt.js";
+import { TOOLBELT, toolsFor, toolsForModule, tool, recommend } from "./toolbelt.js";
+import { registry } from "./registry.js";
+import { registerBuiltins } from "../modules/index.js";
 
 describe("toolbelt", () => {
   it("has well-formed entries", () => {
+    const keys = new Set<string>();
     for (const t of TOOLBELT) {
       expect(t.key).toMatch(/^[a-z0-9-]+$/);
+      expect(keys.has(t.key)).toBe(false);
+      keys.add(t.key);
       expect(t.repo).toMatch(/^https:\/\//);
       expect(t.platforms.length).toBeGreaterThan(0);
       expect(t.counters.length).toBeGreaterThan(0);
+      expect(t.modules.length).toBeGreaterThan(0);
       expect(["protect", "diagnose", "monitor"]).toContain(t.stage);
+      expect(["qusamulab", "third-party", "platform"]).toContain(t.vendor);
+      expect(typeof t.free).toBe("boolean");
     }
+  });
+
+  it("only references module ids that actually exist", () => {
+    if (registry.all().length === 0) registerBuiltins();
+    const ids = new Set(registry.all().map((m) => m.id));
+    for (const t of TOOLBELT) {
+      for (const m of t.modules) {
+        expect(ids.has(m), `${t.key} -> unknown module ${m}`).toBe(true);
+      }
+    }
+  });
+
+  it("maps modules back to tools", () => {
+    expect(toolsForModule("android.dex-obfuscation-check").map((t) => t.key)).toEqual(
+      expect.arrayContaining(["fuin", "android-obfuscheck", "r8"]),
+    );
+    expect(toolsForModule("web.js-obfuscation-check").map((t) => t.key)).toContain(
+      "javascript-obfuscator",
+    );
+    expect(toolsForModule("nope.nope")).toHaveLength(0);
   });
 
   it("filters by platform (including common tools) and stage", () => {
