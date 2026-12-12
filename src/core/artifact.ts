@@ -35,6 +35,9 @@ export interface ScanUnit {
 // Limits to keep triage bounded on large artifacts.
 const MAX_FILE_BYTES = 600 * 1024 * 1024; // refuse absurd inputs
 const MAX_ENTRY_BYTES = 64 * 1024 * 1024; // skip giant members
+/** Total decompressed bytes one archive may yield, and max central-directory entries (zip-bomb guards). */
+export const MAX_ARCHIVE_INFLATED_BYTES = 1024 * 1024 * 1024;
+export const MAX_ARCHIVE_ENTRIES = 200_000;
 const MAX_STRINGS_PER_UNIT = 2 * 1024 * 1024; // cap extracted corpus per unit
 const MIN_STRING_LEN = 4;
 
@@ -218,7 +221,7 @@ function parseCentralDirectory(buf: Buffer): { entries: ZipEntry[]; cdOffset: nu
   if (!loc) return { entries: [], cdOffset: buf.length };
   const entries: ZipEntry[] = [];
   let p = loc.cdOffset;
-  for (let n = 0; n < loc.cdCount && p + 46 <= buf.length; n++) {
+  for (let n = 0; n < loc.cdCount && n < MAX_ARCHIVE_ENTRIES && p + 46 <= buf.length; n++) {
     if (buf.readUInt32LE(p) !== 0x02014b50) break;
     const method = buf.readUInt16LE(p + 10);
     let compressedSize = buf.readUInt32LE(p + 20);
@@ -262,7 +265,7 @@ function parseCentralDirectory(buf: Buffer): { entries: ZipEntry[]; cdOffset: nu
 }
 
 /** Read and decompress a single ZIP entry's bytes. Returns null if unreadable. */
-async function readZipEntry(buf: Buffer, entry: ZipEntry): Promise<Buffer | null> {
+async function readZipEntry(buf: Buffer, entry: ZipEntry, maxOut = MAX_ENTRY_BYTES): Promise<Buffer | null> {
   const lh = entry.localHeaderOffset;
   if (lh + 30 > buf.length || buf.readUInt32LE(lh) !== 0x04034b50) return null;
   const nameLen = buf.readUInt16LE(lh + 26);
@@ -272,8 +275,9 @@ async function readZipEntry(buf: Buffer, entry: ZipEntry): Promise<Buffer | null
   if (dataEnd > buf.length) return null;
   const compressed = buf.subarray(dataStart, dataEnd);
   try {
-    if (entry.method === 0) return Buffer.from(compressed); // stored
-    if (entry.method === 8) return await inflateRaw(compressed); // deflate
+    if (entry.method === 0) return compressed.length > maxOut ? null : Buffer.from(compressed); // stored
+    // Deflate with a hard output cap: the declared size in the header is attacker-controlled.
+    if (entry.method === 8) return await inflateRaw(compressed, { maxOutputLength: maxOut });
     return null; // unsupported method
   } catch {
     return null;
@@ -284,14 +288,23 @@ async function readZipEntry(buf: Buffer, entry: ZipEntry): Promise<Buffer | null
 export function openZipBuffer(buf: Buffer): ZipArchive {
   const { entries, cdOffset } = parseCentralDirectory(buf);
   const byName = new Map(entries.map((e) => [e.name, e]));
+  // Cumulative cap so many individually-small entries can't add up to a bomb.
+  let inflated = 0;
+  const budgeted = async (entry: ZipEntry): Promise<Buffer | null> => {
+    const room = MAX_ARCHIVE_INFLATED_BYTES - inflated;
+    if (room <= 0) return null;
+    const out = await readZipEntry(buf, entry, Math.min(MAX_ENTRY_BYTES, room));
+    if (out) inflated += out.length;
+    return out;
+  };
   return {
     buf,
     entries,
     cdOffset,
-    readEntry: (entry) => readZipEntry(buf, entry),
+    readEntry: (entry) => budgeted(entry),
     async read(name) {
       const e = byName.get(name);
-      return e ? readZipEntry(buf, e) : null;
+      return e ? budgeted(e) : null;
     },
   };
 }

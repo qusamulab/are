@@ -1,3 +1,4 @@
+import { deflateRawSync } from "node:zlib";
 /**
  * Byte-level fixture builders for tests. Each produces the smallest valid
  * structure the corresponding ARE parser needs, so tests exercise real parsing
@@ -7,7 +8,7 @@
 // ── ZIP (stored) with optional APK Signing Block ───────────────────────────
 
 export function makeZip(
-  entries: { name: string; data: Buffer }[],
+  entries: { name: string; data: Buffer; deflate?: boolean; declaredSize?: number }[],
   opts: { signingBlockIds?: number[] } = {},
 ): Buffer {
   const chunks: Buffer[] = [];
@@ -15,22 +16,27 @@ export function makeZip(
   let offset = 0;
   for (const e of entries) {
     const name = Buffer.from(e.name, "utf8");
+    const body = e.deflate ? deflateRawSync(e.data) : e.data;
+    const method = e.deflate ? 8 : 0;
+    const usize = e.declaredSize ?? e.data.length;
     const lh = Buffer.alloc(30);
     lh.writeUInt32LE(0x04034b50, 0);
     lh.writeUInt16LE(20, 4);
-    lh.writeUInt32LE(e.data.length, 18);
-    lh.writeUInt32LE(e.data.length, 22);
+    lh.writeUInt16LE(method, 8);
+    lh.writeUInt32LE(body.length, 18);
+    lh.writeUInt32LE(usize, 22);
     lh.writeUInt16LE(name.length, 26);
     const localOffset = offset;
-    chunks.push(lh, name, e.data);
-    offset += lh.length + name.length + e.data.length;
+    chunks.push(lh, name, body);
+    offset += lh.length + name.length + body.length;
 
     const cd = Buffer.alloc(46);
     cd.writeUInt32LE(0x02014b50, 0);
     cd.writeUInt16LE(20, 4);
     cd.writeUInt16LE(20, 6);
-    cd.writeUInt32LE(e.data.length, 20);
-    cd.writeUInt32LE(e.data.length, 24);
+    cd.writeUInt16LE(method, 10);
+    cd.writeUInt32LE(body.length, 20);
+    cd.writeUInt32LE(usize, 24);
     cd.writeUInt16LE(name.length, 28);
     cd.writeUInt32LE(localOffset, 42);
     central.push(cd, name);

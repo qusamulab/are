@@ -88,9 +88,9 @@ authoritative rather than heuristic.
 
 ## v1.0 — Hardening & polish 🏁
 
-- [ ] Robustness on large artifacts: ZIP64, fat Mach-O slice selection, limits.
-- [ ] Plugin API so external/private modules register without forking.
-- [ ] Docs site + end-to-end guides per platform.
+- [x] Robustness on large artifacts: ZIP64, fat Mach-O slice selection, limits.
+- [x] Plugin API so external/private modules register without forking.
+- [x] Docs site + end-to-end guides per platform.
 
 ---
 
