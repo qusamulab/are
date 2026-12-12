@@ -51,6 +51,7 @@ export const TOOLBELT: ExternalTool[] = [
       "common.kagura-obfuscation",
       "common.value-encryption",
       "common.hook-detection",
+      "common.binary-hardening",
       "macos.symbol-exposure",
       "windows.integrity-check",
     ],
@@ -92,7 +93,12 @@ export const TOOLBELT: ExternalTool[] = [
     free: true,
     platforms: ["ios", "android"],
     counters: ["class-dump", "jadx", "Frida", "static analysis"],
-    modules: ["ios.class-dump-exposure", "android.dex-obfuscation-check", "android.frida-detection"],
+    modules: [
+      "ios.class-dump-exposure",
+      "android.dex-obfuscation-check",
+      "android.frida-detection",
+      "android.manifest-exposure",
+    ],
   },
   {
     key: "kohaku",
@@ -288,7 +294,12 @@ export const TOOLBELT: ExternalTool[] = [
     free: true,
     platforms: ["android"],
     counters: ["root", "repackage", "emulator", "tampering"],
-    modules: ["android.root-detection", "android.repackage-detection", "android.frida-detection"],
+    modules: [
+      "android.root-detection",
+      "android.repackage-detection",
+      "android.signing-scheme",
+      "android.frida-detection",
+    ],
   },
   {
     key: "app-attest",

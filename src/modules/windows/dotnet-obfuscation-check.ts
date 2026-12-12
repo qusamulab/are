@@ -1,6 +1,8 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { guardTarget, walkSource } from "../../core/scan.js";
+import { detectKind, extractStrings, loadArtifact } from "../../core/artifact.js";
+import { peFacts } from "../../core/binfacts.js";
 import type { DefenseModule, Finding, Target } from "../../core/types.js";
 
 /**
@@ -28,6 +30,74 @@ const OBFUSCATOR_INDICATORS = [
   "obfuscateassembly",
 ];
 
+/** Marker strings left in assemblies by common .NET protectors. */
+const BUILT_MARKERS = [
+  "ConfusedByAttribute",
+  "ConfuserEx",
+  "Obfuscar",
+  "DotfuscatorAttribute",
+  "SmartAssembly",
+  "BabelObfuscatorAttribute",
+  "Eazfuscator",
+  ".NET Reactor",
+  "DNGuard",
+  "Agile.NET",
+  "ObfuscatedByGoliath",
+];
+
+async function diagnoseAssembly(id: string, file: string): Promise<Finding[]> {
+  const buf = await loadArtifact(file);
+  let dotnet = false;
+  try {
+    dotnet = peFacts(buf).dotnet === true;
+  } catch {
+    /* not a valid PE */
+  }
+  const name = path.basename(file);
+  if (!dotnet) {
+    return [
+      {
+        id: `${id}.not-managed`,
+        title: "Not a .NET assembly",
+        platform: "windows",
+        severity: "info",
+        description: `${name} has no CLR header — it is native code. See common.binary-hardening instead.`,
+        threats: THREATS,
+      },
+    ];
+  }
+  const text = extractStrings(buf);
+  const found = BUILT_MARKERS.filter((m) => text.includes(m));
+  if (found.length) {
+    return [
+      {
+        id: `${id}.present`,
+        title: ".NET protector signature found",
+        platform: "windows",
+        severity: "info",
+        description:
+          "The assembly carries markers of a known obfuscator. Open it in dnSpy/ILSpy once to confirm names and control flow are actually transformed.",
+        threats: THREATS,
+        evidence: found.map((m) => `${name}: ${m}`),
+      },
+    ];
+  }
+  return [
+    {
+      id: `${id}.missing`,
+      title: "Managed assembly shows no obfuscator signature",
+      platform: "windows",
+      severity: "high",
+      description:
+        "This is a .NET assembly with no known protector markers. Its CIL and metadata decompile to readable C# in dnSpy/ILSpy, including original type and method names.",
+      threats: THREATS,
+      evidence: [name],
+      remediation:
+        "Obfuscate the release assembly (ConfuserEx, Obfuscar, Dotfuscator…) with renaming + control-flow + string encryption, or move sensitive code to native AOT.",
+    },
+  ];
+}
+
 export const windowsDotnetObfuscationCheck: DefenseModule = {
   id: "windows.dotnet-obfuscation-check",
   name: "Windows .NET obfuscation check",
@@ -41,6 +111,11 @@ export const windowsDotnetObfuscationCheck: DefenseModule = {
   },
 
   async diagnose(target: Target): Promise<Finding[]> {
+    const st = await fs.stat(target.path).catch(() => null);
+    if (st?.isFile() && (await detectKind(target.path, false)) === "pe") {
+      return diagnoseAssembly(this.id, target.path);
+    }
+
     const guard = await guardTarget(
       target,
       this.id,

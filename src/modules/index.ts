@@ -6,6 +6,8 @@ import { androidDebuggerDetection } from "./android/debugger-detection.js";
 import { androidDexObfuscationCheck } from "./android/dex-obfuscation-check.js";
 import { androidRepackageDetection } from "./android/repackage-detection.js";
 import { androidApkPacking } from "./android/apk-packing.js";
+import { androidManifestExposure } from "./android/manifest-exposure.js";
+import { androidSigningScheme } from "./android/signing-scheme.js";
 
 import { iosJailbreakDetection } from "./ios/jailbreak-detection.js";
 import { iosDebuggerDetection } from "./ios/debugger-detection.js";
@@ -26,6 +28,7 @@ import { webDevtoolsDetection } from "./web/devtools-detection.js";
 import { commonHookDetection } from "./common/hook-detection.js";
 import { commonValueEncryption } from "./common/value-encryption.js";
 import { kaguraObfuscation } from "./common/kagura-obfuscation.js";
+import { commonBinaryHardening } from "./common/binary-hardening.js";
 
 /**
  * Register all built-in defense modules. One module counters one class of RE
@@ -40,6 +43,8 @@ export function registerBuiltins(): void {
   registry.register(androidDexObfuscationCheck);
   registry.register(androidRepackageDetection);
   registry.register(androidApkPacking);
+  registry.register(androidManifestExposure);
+  registry.register(androidSigningScheme);
 
   // iOS — countering lldb / class-dump / jailbreak-based tooling.
   registry.register(iosJailbreakDetection);
@@ -65,4 +70,5 @@ export function registerBuiltins(): void {
   registry.register(commonHookDetection);
   registry.register(commonValueEncryption);
   registry.register(kaguraObfuscation);
+  registry.register(commonBinaryHardening);
 }

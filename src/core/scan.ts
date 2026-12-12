@@ -86,6 +86,8 @@ const DEFAULT_MAX_FILES = 8000;
 export interface WalkOptions {
   extensions?: Set<string>;
   maxFiles?: number;
+  /** Collect every file regardless of extension (e.g. extension-less binaries). */
+  allFiles?: boolean;
 }
 
 /** Recursively collect source files under `dir`, honouring skip-lists and limits. */
@@ -114,7 +116,10 @@ export async function walkSource(
       const full = path.join(current, entry.name);
       if (entry.isDirectory()) {
         await recurse(full);
-      } else if (extensions.has(path.extname(entry.name).toLowerCase())) {
+      } else if (
+        entry.isFile() &&
+        (options.allFiles || extensions.has(path.extname(entry.name).toLowerCase()))
+      ) {
         acc.push(full);
       }
     }

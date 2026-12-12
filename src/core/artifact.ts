@@ -42,13 +42,14 @@ const MIN_STRING_LEN = 4;
 const INTERESTING = {
   apk: (name: string) =>
     /\.(dex)$/i.test(name) ||
-    /^lib\/.*\.so$/i.test(name) ||
+    /(^|\/)lib\/.*\.so$/i.test(name) ||
     name === "AndroidManifest.xml" ||
     name === "resources.arsc" ||
     /^META-INF\/.*\.(RSA|DSA|EC|SF|MF)$/i.test(name),
   ipa: (name: string) =>
     /Payload\/[^/]+\.app\/[^/]+$/i.test(name) || // main binary (no extension)
     /\.(dylib)$/i.test(name) ||
+    /\.framework\/[^/.]+$/i.test(name) || // framework binaries
     /Info\.plist$/i.test(name) ||
     /embedded\.mobileprovision$/i.test(name) ||
     /\.entitlements$/i.test(name),
@@ -153,7 +154,7 @@ export function extractStrings(buf: Buffer, min = MIN_STRING_LEN): string {
   return out.join("\n");
 }
 
-interface ZipEntry {
+export interface ZipEntry {
   name: string;
   method: number;
   compressedSize: number;
@@ -161,10 +162,28 @@ interface ZipEntry {
   localHeaderOffset: number;
 }
 
-/** Parse a ZIP central directory. Handles stored/deflate; skips what it can't read. */
-function parseCentralDirectory(buf: Buffer): ZipEntry[] {
+/** A parsed ZIP archive held in memory (APK/AAB/IPA are all ZIPs). */
+export interface ZipArchive {
+  buf: Buffer;
+  entries: ZipEntry[];
+  /** Offset of the central directory (the APK Signing Block sits right before it). */
+  cdOffset: number;
+  /** Read and decompress an entry by exact name; null if absent/unreadable. */
+  read(name: string): Promise<Buffer | null>;
+  /** Read and decompress an entry object. */
+  readEntry(entry: ZipEntry): Promise<Buffer | null>;
+}
+
+const U32 = 0xffffffff;
+
+function readU64(buf: Buffer, off: number): number {
+  // Safe for sizes < 2^53, which covers any artifact we'd load into memory.
+  return Number(buf.readBigUInt64LE(off));
+}
+
+/** Locate the End Of Central Directory record (and ZIP64 values when present). */
+function locateCentralDirectory(buf: Buffer): { cdOffset: number; cdCount: number } | null {
   const EOCD_SIG = 0x06054b50;
-  // Find EOCD by scanning backwards (comment can be up to 65535 bytes).
   let eocd = -1;
   const minPos = Math.max(0, buf.length - (22 + 0xffff));
   for (let i = buf.length - 22; i >= minPos; i--) {
@@ -173,28 +192,72 @@ function parseCentralDirectory(buf: Buffer): ZipEntry[] {
       break;
     }
   }
-  if (eocd === -1) return [];
+  if (eocd === -1) return null;
   let cdOffset = buf.readUInt32LE(eocd + 16);
-  const cdCount = buf.readUInt16LE(eocd + 10);
-  // ZIP64 (0xffffffff sentinel) is not supported by this minimal reader.
-  if (cdOffset === 0xffffffff) return [];
+  let cdCount = buf.readUInt16LE(eocd + 10);
 
+  // ZIP64: the locator sits 20 bytes before the classic EOCD.
+  if ((cdOffset === U32 || cdCount === 0xffff) && eocd >= 20) {
+    const loc = eocd - 20;
+    if (buf.readUInt32LE(loc) === 0x07064b50) {
+      const z64 = readU64(buf, loc + 8);
+      if (z64 + 56 <= buf.length && buf.readUInt32LE(z64) === 0x06064b50) {
+        cdCount = readU64(buf, z64 + 32);
+        cdOffset = readU64(buf, z64 + 48);
+      }
+    }
+  }
+  if (cdOffset >= buf.length) return null;
+  return { cdOffset, cdCount };
+}
+
+/** Parse a ZIP central directory, honouring ZIP64 extra fields. */
+function parseCentralDirectory(buf: Buffer): { entries: ZipEntry[]; cdOffset: number } {
+  const loc = locateCentralDirectory(buf);
+  if (!loc) return { entries: [], cdOffset: buf.length };
   const entries: ZipEntry[] = [];
-  let p = cdOffset;
-  for (let n = 0; n < cdCount && p + 46 <= buf.length; n++) {
+  let p = loc.cdOffset;
+  for (let n = 0; n < loc.cdCount && p + 46 <= buf.length; n++) {
     if (buf.readUInt32LE(p) !== 0x02014b50) break;
     const method = buf.readUInt16LE(p + 10);
-    const compressedSize = buf.readUInt32LE(p + 20);
-    const uncompressedSize = buf.readUInt32LE(p + 24);
+    let compressedSize = buf.readUInt32LE(p + 20);
+    let uncompressedSize = buf.readUInt32LE(p + 24);
     const nameLen = buf.readUInt16LE(p + 28);
     const extraLen = buf.readUInt16LE(p + 30);
     const commentLen = buf.readUInt16LE(p + 32);
-    const localHeaderOffset = buf.readUInt32LE(p + 42);
+    let localHeaderOffset = buf.readUInt32LE(p + 42);
     const name = buf.toString("utf8", p + 46, p + 46 + nameLen);
+
+    // ZIP64 extended information extra field (header id 0x0001).
+    if (uncompressedSize === U32 || compressedSize === U32 || localHeaderOffset === U32) {
+      let e = p + 46 + nameLen;
+      const extraEnd = e + extraLen;
+      while (e + 4 <= extraEnd) {
+        const id = buf.readUInt16LE(e);
+        const size = buf.readUInt16LE(e + 2);
+        if (id === 0x0001) {
+          let q = e + 4;
+          if (uncompressedSize === U32 && q + 8 <= e + 4 + size) {
+            uncompressedSize = readU64(buf, q);
+            q += 8;
+          }
+          if (compressedSize === U32 && q + 8 <= e + 4 + size) {
+            compressedSize = readU64(buf, q);
+            q += 8;
+          }
+          if (localHeaderOffset === U32 && q + 8 <= e + 4 + size) {
+            localHeaderOffset = readU64(buf, q);
+          }
+          break;
+        }
+        e += 4 + size;
+      }
+    }
+
     entries.push({ name, method, compressedSize, uncompressedSize, localHeaderOffset });
     p += 46 + nameLen + extraLen + commentLen;
   }
-  return entries;
+  return { entries, cdOffset: loc.cdOffset };
 }
 
 /** Read and decompress a single ZIP entry's bytes. Returns null if unreadable. */
@@ -216,6 +279,36 @@ async function readZipEntry(buf: Buffer, entry: ZipEntry): Promise<Buffer | null
   }
 }
 
+/** Wrap an in-memory ZIP buffer. */
+export function openZipBuffer(buf: Buffer): ZipArchive {
+  const { entries, cdOffset } = parseCentralDirectory(buf);
+  const byName = new Map(entries.map((e) => [e.name, e]));
+  return {
+    buf,
+    entries,
+    cdOffset,
+    readEntry: (entry) => readZipEntry(buf, entry),
+    async read(name) {
+      const e = byName.get(name);
+      return e ? readZipEntry(buf, e) : null;
+    },
+  };
+}
+
+/** Load a file, refusing absurdly large inputs. */
+export async function loadArtifact(targetPath: string): Promise<Buffer> {
+  const stat = await fs.stat(targetPath);
+  if (stat.size > MAX_FILE_BYTES) {
+    throw new Error(`artifact too large to inspect (${stat.size} bytes)`);
+  }
+  return fs.readFile(targetPath);
+}
+
+/** Open a ZIP-family artifact from disk. */
+export async function openZip(targetPath: string): Promise<ZipArchive> {
+  return openZipBuffer(await loadArtifact(targetPath));
+}
+
 /**
  * Open an artifact and yield scannable {@link ScanUnit}s of extracted strings.
  * For zip-family artifacts, only the members relevant to the kind are read.
@@ -224,26 +317,22 @@ export async function readArtifactUnits(
   targetPath: string,
   kind: ArtifactKind,
 ): Promise<ScanUnit[]> {
-  const stat = await fs.stat(targetPath);
-  if (stat.size > MAX_FILE_BYTES) {
-    throw new Error(`artifact too large to inspect (${stat.size} bytes)`);
-  }
-  const buf = await fs.readFile(targetPath);
+  const buf = await loadArtifact(targetPath);
 
   if (kind === "pe" || kind === "macho" || kind === "elf") {
     return [{ name: path.basename(targetPath), text: extractStrings(buf) }];
   }
 
   // zip-family: apk / ipa / zip
-  const entries = parseCentralDirectory(buf);
+  const zip = openZipBuffer(buf);
   const want =
     kind === "apk" ? INTERESTING.apk : kind === "ipa" ? INTERESTING.ipa : INTERESTING.zip;
   const units: ScanUnit[] = [];
-  for (const entry of entries) {
+  for (const entry of zip.entries) {
     if (entry.name.endsWith("/")) continue;
     if (!want(entry.name)) continue;
     if (entry.uncompressedSize > MAX_ENTRY_BYTES) continue;
-    const bytes = await readZipEntry(buf, entry);
+    const bytes = await zip.readEntry(entry);
     if (!bytes) continue;
     // Binary XML / arsc / dex / so: extract strings. Text members: keep as-is.
     const isTextual = /\.(xml|plist|sf|mf|entitlements)$/i.test(entry.name);
