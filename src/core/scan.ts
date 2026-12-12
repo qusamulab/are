@@ -81,6 +81,29 @@ const SKIP_DIRS = new Set([
   "DerivedData",
 ]);
 
+/**
+ * ARE's own files. They quote the very strings detectors look for ("frida",
+ * "root detection", …), so scanning them would report defenses that don't exist.
+ */
+const ARE_OWN_FILES = new Set(["are.config.json", ".areignore"]);
+const excludedPaths = new Set<string>();
+
+/**
+ * Exclude specific files (report/baseline outputs the CLI writes or reads) from
+ * every scan. Paths are resolved to absolute.
+ */
+export function excludeFromScan(...files: (string | undefined)[]): void {
+  for (const f of files) if (f) excludedPaths.add(path.resolve(f));
+}
+
+export function resetScanExclusions(): void {
+  excludedPaths.clear();
+}
+
+function isOwnFile(full: string, name: string): boolean {
+  return ARE_OWN_FILES.has(name) || name.endsWith(".sarif") || excludedPaths.has(full);
+}
+
 const DEFAULT_MAX_FILES = 8000;
 
 export interface WalkOptions {
@@ -116,6 +139,8 @@ export async function walkSource(
       const full = path.join(current, entry.name);
       if (entry.isDirectory()) {
         await recurse(full);
+      } else if (isOwnFile(full, entry.name)) {
+        continue;
       } else if (
         entry.isFile() &&
         (options.allFiles || extensions.has(path.extname(entry.name).toLowerCase()))

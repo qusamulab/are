@@ -151,3 +151,63 @@ ${rows || '<tr><td colspan="4">No findings.</td></tr>'}
 </body></html>
 `;
 }
+
+const MD_BADGE: Record<Finding["severity"], string> = {
+  critical: "🟣 CRITICAL",
+  high: "🔴 HIGH",
+  medium: "🟠 MEDIUM",
+  low: "🔵 LOW",
+  info: "⚪ INFO",
+};
+
+function mdCell(s: string): string {
+  return s.replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
+}
+
+/**
+ * Render a report as GitHub-flavoured Markdown, suitable for a PR comment or
+ * `$GITHUB_STEP_SUMMARY`. Gaps first; confirmed defenses are collapsed.
+ */
+export function toMarkdown(
+  report: Report,
+  extra?: { suppressed?: number; diff?: { added: number; resolved: number; worsened: number; scoreDelta: number } },
+): string {
+  const gaps = report.findings.filter((f) => f.severity !== "info");
+  const ok = report.findings.filter((f) => f.severity === "info");
+  const lines: string[] = [];
+  lines.push(`## ARE report — \`${report.target.path}\``);
+  lines.push("");
+  lines.push(
+    `**Exposure score: ${report.exposureScore}** (lower is better) · platform \`${report.target.platform}\` · kind \`${report.target.kind}\` · ${report.modulesRun} module(s)`,
+  );
+  if (extra?.diff) {
+    const d = extra.diff;
+    const sign = d.scoreDelta > 0 ? "+" : "";
+    lines.push("");
+    lines.push(
+      `vs baseline: **${sign}${d.scoreDelta}** score · ${d.added} new · ${d.worsened} worsened · ${d.resolved} resolved`,
+    );
+  }
+  if (extra?.suppressed) lines.push(`\n_${extra.suppressed} finding(s) suppressed by ignore rules._`);
+  lines.push("");
+
+  if (gaps.length === 0) {
+    lines.push("✅ No gaps found.");
+  } else {
+    lines.push("| Severity | Finding | Fix |");
+    lines.push("|---|---|---|");
+    for (const f of gaps) {
+      lines.push(
+        `| ${MD_BADGE[f.severity]} | **${mdCell(f.title)}**<br><code>${f.id}</code> | ${mdCell(f.remediation ?? "")} |`,
+      );
+    }
+  }
+  if (ok.length) {
+    lines.push("");
+    lines.push(`<details><summary>${ok.length} defense(s) confirmed</summary>\n`);
+    for (const f of ok) lines.push(`- ${mdCell(f.title)} (\`${f.id}\`)`);
+    lines.push("\n</details>");
+  }
+  lines.push("");
+  return lines.join("\n");
+}
