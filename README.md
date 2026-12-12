@@ -149,12 +149,14 @@ During development you can skip the build step with `npm run dev -- <args>`
 Implemented and usable end-to-end:
 
 - **All three pillars** — `diagnose`, `protect`, `monitor` — plus `list` and `tools`.
-- **21 modules** across Android, iOS, macOS, Windows, web and common, each with
+- **35 modules** across Android, iOS, macOS, Windows, web and common, each with
   `diagnose` and (where it applies) `protect`.
 - **Source *and* packaged-artifact inspection** — point ARE at a source/build
   tree or straight at a `.apk`/`.aab`/`.ipa`/`.exe`/`.dll`/Mach-O/`.so`; a
   dependency-free ZIP reader + strings scanner inspects the relevant members,
   and the platform is auto-detected from the artifact.
+- **CI gating** — `--fail-on <severity>`, `--max-score`, `--baseline` (fail only on regressions), `are.config.json`, `.areignore`, ES-module plugins, and `are init`. Exit codes: `1` gate failed, `2` usage/config error.
+- **Runtime & secret coverage** — Unity/IL2CPP, Flutter, Electron (asar), WebAssembly, CSP, secret leaks (always redacted), SSL pinning, keychain exposure.
 - **Reports** as text, `--json`, `--sarif` (GitHub Code Scanning) and `--html`.
 - A module-linked **toolbelt** (qusamulab, third-party free/commercial, platform
   attestation) so each finding points to a concrete fix.

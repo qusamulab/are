@@ -39,39 +39,39 @@ Each ARE analysis vector maps to something REA actually does:
 - **Toolbelt**: module-linked catalog (qusamulab / third-party free & commercial
   / platform attestation); findings recommend concrete fixes.
 
-## v0.2 — Deep artifact analysis (next) 🔭
+## v0.2 — Deep artifact analysis ✅ (shipped)
 
 Move past strings-based triage to *structural* facts, so artifact verdicts are
 authoritative rather than heuristic.
 
-- [ ] **Android binary XML (AXML)** parser → read `AndroidManifest.xml` from an
+- [x] **Android binary XML (AXML)** parser → read `AndroidManifest.xml` from an
       APK. New `android.manifest-exposure` module: flags `android:debuggable`,
       `allowBackup`, `usesCleartextTraffic`, and exported components.
-- [ ] **APK signing scheme** detection (v1/v2/v3) feeding `repackage-detection`.
-- [ ] **DEX obfuscation coverage** measured from the APK (names-obfuscated ratio),
+- [x] **APK signing scheme** detection (v1/v2/v3) feeding `repackage-detection`.
+- [x] **DEX obfuscation coverage** measured from the APK (names-obfuscated ratio),
       so `dex-obfuscation-check` works on a built artifact, not only Gradle.
-- [ ] **Native binary facts** (`core/binfacts.ts`): Mach-O / PE / ELF header parse
+- [x] **Native binary facts** (`core/binfacts.ts`): Mach-O / PE / ELF header parse
       for PIE/ASLR, NX, stack canaries, stripped symbol table, RELRO, and
       (Mach-O) `LC_CODE_SIGNATURE` + embedded entitlements. Upgrades
       `macos.symbol-exposure` / `codesign-check` and adds a cross-platform
       `*.binary-hardening` module.
-- [ ] **PE .NET metadata** detection (CLR header) to confirm the .NET module path.
+- [x] **PE .NET metadata** detection (CLR header) to confirm the .NET module path.
 
 ## v0.3 — CI-grade gating & reporting 🚦
 
-- [ ] `are diagnose --fail-on <severity>` and `--max-score <n>` → non-zero exit.
-- [ ] Baseline diff: `--baseline report.json` fails only on *regressions*.
-- [ ] Markdown report output; documented JSON schema.
-- [ ] `are.config.json` (platform, module allow/deny, thresholds) + `.areignore`.
-- [ ] `are init` scaffolds config and a CI workflow.
+- [x] `are diagnose --fail-on <severity>` and `--max-score <n>` → non-zero exit.
+- [x] Baseline diff: `--baseline report.json` fails only on *regressions*.
+- [x] Markdown report output; documented JSON schema.
+- [x] `are.config.json` (platform, module allow/deny, thresholds) + `.areignore`.
+- [x] `are init` scaffolds config and a CI workflow.
 
 ## v0.4 — Coverage expansion 🧩
 
-- [ ] Runtimes REA targets: **Unity/IL2CPP**, **Flutter**, **WebAssembly**,
+- [x] Runtimes REA targets: **Unity/IL2CPP**, **Flutter**, **WebAssembly**,
       **Electron (asar)** exposure modules.
-- [ ] web: **secret/API-key leak** scan in bundles, **CSP** check, CDP/automation
+- [x] web: **secret/API-key leak** scan in bundles, **CSP** check, CDP/automation
       detection.
-- [ ] Android: emulator detection, SSL-pinning check. iOS: SSL pinning, keychain
+- [x] Android: emulator detection, SSL-pinning check. iOS: SSL pinning, keychain
       /pasteboard exposure.
 
 ## v0.5 — Protect depth 🛡️
