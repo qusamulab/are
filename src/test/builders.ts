@@ -286,3 +286,60 @@ export function makePe(opts: { aslr: boolean; nx: boolean; cfg: boolean; dotnet:
   if (opts.pdb) buf.write(opts.pdb, opt + 240, "latin1");
   return buf;
 }
+
+// ── WebAssembly ────────────────────────────────────────────────────────────
+
+function uleb(n: number): Buffer {
+  const out: number[] = [];
+  do {
+    let b = n & 0x7f;
+    n = Math.floor(n / 128);
+    if (n > 0) b |= 0x80;
+    out.push(b);
+  } while (n > 0);
+  return Buffer.from(out);
+}
+
+/** A minimal valid wasm module with the given custom sections (names only). */
+export function makeWasm(customSections: string[]): Buffer {
+  const parts: Buffer[] = [Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00])];
+  // one empty type section so there's a non-custom section too
+  parts.push(Buffer.from([0x01, 0x01, 0x00]));
+  for (const name of customSections) {
+    const nameBuf = Buffer.from(name, "utf8");
+    const body = Buffer.concat([uleb(nameBuf.length), nameBuf, Buffer.from("payload")]);
+    parts.push(Buffer.from([0x00]), uleb(body.length), body);
+  }
+  return Buffer.concat(parts);
+}
+
+// ── Electron asar ──────────────────────────────────────────────────────────
+
+/** Build an asar archive from { path: content }. */
+export function makeAsar(files: Record<string, string>): Buffer {
+  type Node = { files?: Record<string, Node>; size?: number; offset?: string };
+  const root: Node = { files: {} };
+  const blobs: Buffer[] = [];
+  let offset = 0;
+  for (const [p, content] of Object.entries(files)) {
+    const data = Buffer.from(content, "utf8");
+    const segs = p.split("/");
+    let node = root;
+    for (const seg of segs.slice(0, -1)) {
+      node.files![seg] ??= { files: {} };
+      node = node.files![seg];
+    }
+    node.files![segs[segs.length - 1]] = { size: data.length, offset: String(offset) };
+    blobs.push(data);
+    offset += data.length;
+  }
+  const json = Buffer.from(JSON.stringify(root), "utf8");
+  const pad = (4 - (json.length % 4)) % 4;
+  const headerSize = 8 + json.length + pad;
+  const head = Buffer.alloc(16);
+  head.writeUInt32LE(4, 0);
+  head.writeUInt32LE(headerSize, 4);
+  head.writeUInt32LE(headerSize - 4, 8);
+  head.writeUInt32LE(json.length, 12);
+  return Buffer.concat([head, json, Buffer.alloc(pad), ...blobs]);
+}

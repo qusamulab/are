@@ -1,8 +1,8 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { guardTarget, walkSource } from "../../core/scan.js";
-import { detectKind, extractStrings, loadArtifact } from "../../core/artifact.js";
-import { peFacts } from "../../core/binfacts.js";
+import { detectKind, loadArtifact } from "../../core/artifact.js";
+import { inspectAssembly } from "../../core/dotnet.js";
 import type { DefenseModule, Finding, Target } from "../../core/types.js";
 
 /**
@@ -30,31 +30,11 @@ const OBFUSCATOR_INDICATORS = [
   "obfuscateassembly",
 ];
 
-/** Marker strings left in assemblies by common .NET protectors. */
-const BUILT_MARKERS = [
-  "ConfusedByAttribute",
-  "ConfuserEx",
-  "Obfuscar",
-  "DotfuscatorAttribute",
-  "SmartAssembly",
-  "BabelObfuscatorAttribute",
-  "Eazfuscator",
-  ".NET Reactor",
-  "DNGuard",
-  "Agile.NET",
-  "ObfuscatedByGoliath",
-];
-
 async function diagnoseAssembly(id: string, file: string): Promise<Finding[]> {
   const buf = await loadArtifact(file);
-  let dotnet = false;
-  try {
-    dotnet = peFacts(buf).dotnet === true;
-  } catch {
-    /* not a valid PE */
-  }
+  const facts = inspectAssembly(buf);
   const name = path.basename(file);
-  if (!dotnet) {
+  if (!facts.managed) {
     return [
       {
         id: `${id}.not-managed`,
@@ -66,8 +46,7 @@ async function diagnoseAssembly(id: string, file: string): Promise<Finding[]> {
       },
     ];
   }
-  const text = extractStrings(buf);
-  const found = BUILT_MARKERS.filter((m) => text.includes(m));
+  const found = facts.protectors;
   if (found.length) {
     return [
       {

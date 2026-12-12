@@ -44,6 +44,7 @@ const INTERESTING = {
     /\.(dex)$/i.test(name) ||
     /(^|\/)lib\/.*\.so$/i.test(name) ||
     name === "AndroidManifest.xml" ||
+    /^res\/xml\/.+\.xml$/i.test(name) || // network_security_config etc.
     name === "resources.arsc" ||
     /^META-INF\/.*\.(RSA|DSA|EC|SF|MF)$/i.test(name),
   ipa: (name: string) =>
