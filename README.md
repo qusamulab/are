@@ -105,6 +105,16 @@ are tools --platform android
 are diagnose ./path/to/app --platform android
 are diagnose ./path/to/webapp/dist --platform web --json
 
+# …or point it straight at a packaged artifact — platform is auto-detected
+are diagnose ./app-release.apk          # → android (scans classes.dex, lib/*.so, manifest)
+are diagnose ./MyApp.ipa                # → ios
+are diagnose ./game.exe                 # → windows (PE strings)
+are diagnose ./libnative.so             # → ELF strings
+
+# Export a report for CI / sharing
+are diagnose ./app-release.apk --sarif are.sarif   # GitHub Code Scanning
+are diagnose ./app-release.apk --html  are.html    # self-contained page
+
 # Emit hardening into ./.are-out
 are protect ./path/to/app --platform android              # all applicable modules
 are protect ./path/to/app --platform android --module android.frida-detection
@@ -136,16 +146,22 @@ During development you can skip the build step with `npm run dev -- <args>`
 
 ## Status
 
-Implemented: all three pillars — **diagnose**, **protect** and **monitor** — plus
-the core engine, scored diagnosis reports, the shared source-scan /
-`presenceModule` factory, and a module-linked external-tool toolbelt (qusamulab,
-third-party free/commercial, and platform attestation). **21 modules across
-Android, iOS, macOS, Windows, web and common**, each with `diagnose` and, where
-it applies, `protect`; `are monitor` ingests and aggregates the runtime events
-those checks report.
+Implemented and usable end-to-end:
 
-Next: direct packaged-artifact inspection (APK/IPA/PE/Mach-O decompilation) —
-today the modules scan source/build trees — and SARIF/HTML report export.
+- **All three pillars** — `diagnose`, `protect`, `monitor` — plus `list` and `tools`.
+- **21 modules** across Android, iOS, macOS, Windows, web and common, each with
+  `diagnose` and (where it applies) `protect`.
+- **Source *and* packaged-artifact inspection** — point ARE at a source/build
+  tree or straight at a `.apk`/`.aab`/`.ipa`/`.exe`/`.dll`/Mach-O/`.so`; a
+  dependency-free ZIP reader + strings scanner inspects the relevant members,
+  and the platform is auto-detected from the artifact.
+- **Reports** as text, `--json`, `--sarif` (GitHub Code Scanning) and `--html`.
+- A module-linked **toolbelt** (qusamulab, third-party free/commercial, platform
+  attestation) so each finding points to a concrete fix.
+
+Artifact inspection is strings-based triage, not full decompilation: it tells
+you whether a class of defense is present, not line-by-line what an attacker
+would see. For deep static/dynamic analysis, pair with shingan (see `are tools`).
 
 ## License
 

@@ -3,7 +3,7 @@ import { Command } from "commander";
 import pc from "picocolors";
 import path from "node:path";
 import { createServer } from "node:http";
-import { appendFile, mkdir, readFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, writeFile, stat as st } from "node:fs/promises";
 import {
   parseEvent,
   parseJsonl,
@@ -15,7 +15,8 @@ import {
 } from "./core/monitor.js";
 import { registry } from "./core/registry.js";
 import { registerBuiltins } from "./modules/index.js";
-import { buildReport, sortFindings } from "./core/report.js";
+import { buildReport, sortFindings, toSarif, toHtml } from "./core/report.js";
+import { detectKind, platformForKind } from "./core/artifact.js";
 import { TOOLBELT, toolsFor, toolsForModule } from "./core/toolbelt.js";
 import type { ExternalTool } from "./core/toolbelt.js";
 import type { Finding, Platform, Target } from "./core/types.js";
@@ -135,15 +136,49 @@ program
 program
   .command("diagnose")
   .description("Scan a target and report how exposed it is to RE tooling")
-  .argument("<path>", "path to the app source dir or artifact")
-  .requiredOption("-p, --platform <platform>", "target platform")
-  .option("-k, --kind <kind>", "target kind (apk, ipa, source-dir, ...)", "source-dir")
+  .argument("<path>", "path to the app source dir or artifact (.apk/.ipa/.exe/.so/…)")
+  .option("-p, --platform <platform>", "target platform (auto-detected for known artifacts)")
+  .option("-k, --kind <kind>", "target kind (apk, ipa, source-dir, ...)")
   .option("--json", "output the report as JSON")
-  .action(async (targetPath: string, opts: { platform: string; kind: string; json?: boolean }) => {
+  .option("--sarif <file>", "write a SARIF 2.1.0 report to <file>")
+  .option("--html <file>", "write an HTML report to <file>")
+  .action(
+    async (
+      targetPath: string,
+      opts: {
+        platform?: string;
+        kind?: string;
+        json?: boolean;
+        sarif?: string;
+        html?: string;
+      },
+    ) => {
+    const resolvedPath = path.resolve(targetPath);
+
+    // Auto-detect platform/kind from the artifact when not given.
+    const stat = await st(resolvedPath).catch(() => null);
+    const detectedKind = stat ? await detectKind(resolvedPath, stat.isDirectory()) : "unknown";
+    let platform: Platform;
+    if (opts.platform) {
+      platform = parsePlatform(opts.platform);
+    } else {
+      const inferred = platformForKind(detectedKind);
+      if (!inferred) {
+        console.error(
+          pc.red(
+            `Could not infer platform from "${targetPath}" (kind=${detectedKind}). Pass --platform.`,
+          ),
+        );
+        process.exitCode = 1;
+        return;
+      }
+      platform = inferred;
+    }
+
     const target: Target = {
-      path: path.resolve(targetPath),
-      platform: parsePlatform(opts.platform),
-      kind: opts.kind,
+      path: resolvedPath,
+      platform,
+      kind: opts.kind ?? detectedKind,
     };
     const modules = registry.applicableTo(target);
     const findings: Finding[] = [];
@@ -152,9 +187,20 @@ program
     }
     const report = buildReport(target, sortFindings(findings), modules.length);
 
+    if (opts.sarif) {
+      await writeFile(path.resolve(opts.sarif), JSON.stringify(toSarif(report), null, 2), "utf8");
+      console.log(pc.green(`wrote SARIF report to ${opts.sarif}`));
+    }
+    if (opts.html) {
+      await writeFile(path.resolve(opts.html), toHtml(report), "utf8");
+      console.log(pc.green(`wrote HTML report to ${opts.html}`));
+    }
     if (opts.json) {
       console.log(JSON.stringify(report, null, 2));
       return;
+    }
+    if ((opts.sarif || opts.html) && findings.length === 0) {
+      // reports already written; still print a short summary below
     }
     console.log(pc.bold(`\nARE diagnosis — ${target.path}`));
     console.log(pc.gray(`platform=${target.platform} kind=${target.kind} modules=${modules.length}\n`));
