@@ -5,7 +5,8 @@ import path from "node:path";
 import { registry } from "./core/registry.js";
 import { registerBuiltins } from "./modules/index.js";
 import { buildReport, sortFindings } from "./core/report.js";
-import { TOOLBELT, toolsFor } from "./core/toolbelt.js";
+import { TOOLBELT, toolsFor, toolsForModule } from "./core/toolbelt.js";
+import type { ExternalTool } from "./core/toolbelt.js";
 import type { Finding, Platform, Target } from "./core/types.js";
 
 registerBuiltins();
@@ -39,6 +40,15 @@ function printFinding(f: Finding): void {
   if (f.threats.length) console.log(pc.gray(`  threats: ${f.threats.join(", ")}`));
   if (f.evidence?.length) console.log(pc.gray(`  evidence: ${f.evidence.join(", ")}`));
   if (f.remediation) console.log(pc.green(`  fix: ${f.remediation}`));
+  // Surface concrete tools that remedy this finding's module (actionable only
+  // when there's something to fix, so we skip info-level confirmations).
+  if (f.severity !== "info") {
+    const moduleId = f.id.split(".").slice(0, 2).join(".");
+    const tools = toolsForModule(moduleId);
+    if (tools.length) {
+      console.log(pc.blue(`  tools: ${tools.map((t) => t.name).join(", ")}`));
+    }
+  }
   console.log();
 }
 
@@ -87,14 +97,27 @@ program
       diagnose: pc.cyan,
       monitor: pc.magenta,
     };
-    for (const t of tools) {
-      console.log(
-        `${pc.bold(t.name)} ${stageColor[t.stage](`[${t.stage}]`)} ${pc.gray(`(${t.platforms.join(", ")})`)}`,
-      );
-      console.log(`  ${t.summary}`);
-      console.log(pc.gray(`  counters: ${t.counters.join(", ")}`));
-      console.log(pc.blue(`  ${t.repo}`));
-      console.log();
+    const vendorLabel: Record<ExternalTool["vendor"], string> = {
+      qusamulab: "qusamulab stack",
+      "third-party": "third-party",
+      platform: "platform attestation",
+    };
+    const vendors: ExternalTool["vendor"][] = ["qusamulab", "third-party", "platform"];
+    for (const vendor of vendors) {
+      const group = tools.filter((t) => t.vendor === vendor);
+      if (group.length === 0) continue;
+      console.log(pc.bold(pc.underline(`\n${vendorLabel[vendor]}`)));
+      for (const t of group) {
+        const cost = t.free ? pc.gray("free") : pc.yellow("commercial");
+        console.log(
+          `${pc.bold(t.name)} ${stageColor[t.stage](`[${t.stage}]`)} ${cost} ${pc.gray(`(${t.platforms.join(", ")})`)}`,
+        );
+        console.log(`  ${t.summary}`);
+        console.log(pc.gray(`  counters: ${t.counters.join(", ")}`));
+        console.log(pc.gray(`  modules:  ${t.modules.join(", ")}`));
+        console.log(pc.blue(`  ${t.repo}`));
+        console.log();
+      }
     }
   });
 

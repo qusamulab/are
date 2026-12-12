@@ -52,8 +52,11 @@ tooling. Each row is a registered module (`are list`):
 ### Toolbelt — integrating real hardening tools
 
 ARE's own `protect` modules emit lightweight, source-level checks. For serious
-protection it points you at purpose-built tools and can emit their config
-(`are tools`):
+protection it points you at purpose-built tools, tagged by vendor and **linked to
+the modules each one remedies** — so a finding recommends a concrete fix and
+`are tools` lists your options (grouped qusamulab / third-party / platform):
+
+**qusamulab stack**
 
 | Tool | Stage | What it does |
 |------|-------|--------------|
@@ -62,6 +65,25 @@ protection it points you at purpose-built tools and can emit their config
 | [android-obfuscheck](https://github.com/qusamulab/android-obfuscheck) | diagnose | CI gate measuring R8/ProGuard coverage. `are protect -m android.dex-obfuscation-check` emits a GitHub Action. |
 | [shingan](https://github.com/qusamulab/shingan) | diagnose | Static+dynamic RE-exposure analysis → OWASP MASVS / SARIF. |
 | [Kohaku](https://github.com/qusamulab/kohaku) | monitor | Client SDK + server for the server-side trust decision ARE's checks should feed. |
+
+**third-party (free / open-source)**
+
+| Tool | Stage | What it does |
+|------|-------|--------------|
+| [freeRASP](https://github.com/talsec/Free-RASP-Community) (Talsec) | monitor | Open-source RASP SDK (Android/iOS/Flutter/RN/Unity): root/jailbreak, debugger, emulator and **hook (Frida)** callbacks + monitoring. |
+| [Tigress](https://tigress.wtf) | protect | Source-to-source C obfuscator (virtualization, CFG flattening) — alternative/complement to an LLVM pass. |
+| [Obfuscapk](https://github.com/ClaudiuGeorgiu/Obfuscapk) | protect | Black-box APK obfuscator when source-level R8 isn't enough. |
+| [SwiftShield](https://github.com/rockbruno/swiftshield) | protect | Swift/Obj-C name obfuscator — shrinks class-dump / symbol exposure. |
+| [ConfuserEx](https://github.com/mkaring/ConfuserEx) | protect | .NET obfuscator (renaming, control-flow, string enc, anti-tamper). |
+| [javascript-obfuscator](https://github.com/javascript-obfuscator/javascript-obfuscator) | protect | JS string-array + control-flow flattening beyond plain terser minification. |
+
+**platform attestation (server-verified)**
+
+| Tool | Stage | What it does |
+|------|-------|--------------|
+| [R8 / ProGuard](https://developer.android.com/build/shrink-code) | protect | Android's built-in shrinker/obfuscator — the zero-cost baseline. |
+| [Play Integrity API](https://developer.android.com/google/play/integrity) | monitor | Google's server-verified device/app/account integrity — pair with the client root/repackage checks. |
+| [App Attest / DeviceCheck](https://developer.apple.com/documentation/devicecheck) | monitor | Apple's server-verified app attestation — pair with the client jailbreak/debugger checks. |
 
 ## Quick start
 
