@@ -1,15 +1,68 @@
 import { registry } from "../core/registry.js";
+
 import { androidFridaDetection } from "./android/frida-detection.js";
+import { androidRootDetection } from "./android/root-detection.js";
+import { androidDebuggerDetection } from "./android/debugger-detection.js";
+import { androidDexObfuscationCheck } from "./android/dex-obfuscation-check.js";
+import { androidRepackageDetection } from "./android/repackage-detection.js";
+import { androidApkPacking } from "./android/apk-packing.js";
+
+import { iosJailbreakDetection } from "./ios/jailbreak-detection.js";
+import { iosDebuggerDetection } from "./ios/debugger-detection.js";
+import { iosClassDumpExposure } from "./ios/class-dump-exposure.js";
+
+import { macosAntiDebug } from "./macos/anti-debug.js";
+import { macosSymbolExposure } from "./macos/symbol-exposure.js";
+import { macosCodesignCheck } from "./macos/codesign-check.js";
+
+import { windowsAntiDebug } from "./windows/anti-debug.js";
+import { windowsIntegrityCheck } from "./windows/integrity-check.js";
+import { windowsDotnetObfuscationCheck } from "./windows/dotnet-obfuscation-check.js";
+
+import { webSourcemapExposure } from "./web/sourcemap-exposure.js";
+import { webJsObfuscationCheck } from "./web/js-obfuscation-check.js";
+import { webDevtoolsDetection } from "./web/devtools-detection.js";
+
+import { commonHookDetection } from "./common/hook-detection.js";
+import { commonValueEncryption } from "./common/value-encryption.js";
+import { kaguraObfuscation } from "./common/kagura-obfuscation.js";
 
 /**
- * Register all built-in defense modules. Add new RE-countermeasures here.
- * Roadmap (one module per RE tool/technique, per platform):
- *   android: root-detection, debugger-detection, dex-obfuscation-check, repackage-detection
- *   ios:     jailbreak-detection, debugger-detection, class-dump-exposure
- *   windows: anti-debug, dotnet-obfuscation-check, integrity-check
- *   macos:   anti-debug (ptrace/sysctl), symbol-exposure, codesign-check
- *   common:  value-encryption, hook-detection
+ * Register all built-in defense modules. One module counters one class of RE
+ * tooling/technique on one platform (plus `common` runtime defenses and
+ * integrations with external hardening tools — see src/core/toolbelt.ts).
  */
 export function registerBuiltins(): void {
+  // Android — countering jadx / apktool / adb / frida.
   registry.register(androidFridaDetection);
+  registry.register(androidRootDetection);
+  registry.register(androidDebuggerDetection);
+  registry.register(androidDexObfuscationCheck);
+  registry.register(androidRepackageDetection);
+  registry.register(androidApkPacking);
+
+  // iOS — countering lldb / class-dump / jailbreak-based tooling.
+  registry.register(iosJailbreakDetection);
+  registry.register(iosDebuggerDetection);
+  registry.register(iosClassDumpExposure);
+
+  // macOS — countering lldb / Ghidra-IDA-Hopper / task-port reads.
+  registry.register(macosAntiDebug);
+  registry.register(macosSymbolExposure);
+  registry.register(macosCodesignCheck);
+
+  // Windows — countering x64dbg / IDA / dnSpy / binary patching.
+  registry.register(windowsAntiDebug);
+  registry.register(windowsIntegrityCheck);
+  registry.register(windowsDotnetObfuscationCheck);
+
+  // Web — countering DevTools / source-map recovery / bundle reading.
+  registry.register(webSourcemapExposure);
+  registry.register(webJsObfuscationCheck);
+  registry.register(webDevtoolsDetection);
+
+  // Common — runtime defenses + native obfuscator integration.
+  registry.register(commonHookDetection);
+  registry.register(commonValueEncryption);
+  registry.register(kaguraObfuscation);
 }

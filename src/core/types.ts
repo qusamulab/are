@@ -7,7 +7,13 @@
  */
 
 /** Platforms a defense module can target. `common` = runtime defenses that apply everywhere. */
-export type Platform = "android" | "ios" | "windows" | "macos" | "common";
+export type Platform =
+  | "android"
+  | "ios"
+  | "windows"
+  | "macos"
+  | "web"
+  | "common";
 
 /** Severity of a diagnosis finding, ordered from least to most urgent. */
 export type Severity = "info" | "low" | "medium" | "high" | "critical";
