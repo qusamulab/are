@@ -21,25 +21,47 @@ tool/technique, per platform**, so coverage grows by adding modules:
 
 ```
 src/
-  core/        # shared types, module registry, scored reports
+  core/        # shared types, module registry, scored reports,
+               # the source-scan/presence-module factory, and the toolbelt
   modules/     # defense modules (one class of RE tooling each)
-    android/   # ← first platform
-  cli.ts       # are diagnose | protect | list
+    android/ ios/ macos/ windows/ web/ common/
+  cli.ts       # are diagnose | protect | list | tools
 ```
 
 Each module implements a common `DefenseModule` interface (`diagnose`, optional
-`protect`), so Windows / macOS / Android / iOS modules all plug into the same
-CLI and reporting.
+`protect`), so Android / iOS / macOS / Windows / web / common modules all plug
+into the same CLI and reporting. Most "is this defense present?" modules are a
+short declaration on top of a shared `presenceModule` factory
+(`src/core/scan.ts`).
 
-### Platform roadmap
+### Platform coverage
 
-| Platform | RE tools countered (planned) |
-|----------|------------------------------|
-| **Android** (first) | Frida ✅, root detection, debugger detection, DEX obfuscation check, repackage detection |
-| Windows | x64dbg / IDA anti-debug, .NET obfuscation check, integrity check |
-| macOS | lldb/ptrace anti-debug, symbol exposure, codesign check |
-| iOS | jailbreak detection, debugger detection, class-dump exposure |
-| common | runtime hook detection, in-memory value encryption |
+ARE's modules mirror the analysis vectors of a reverse-engineering framework
+(REA): jadx/apktool, lldb/Ghidra/IDA/Hopper, dnSpy, Frida, and browser/source-map
+tooling. Each row is a registered module (`are list`):
+
+| Platform | Modules |
+|----------|---------|
+| **Android** | `frida-detection`, `root-detection`, `debugger-detection`, `dex-obfuscation-check` (+ CI gate), `repackage-detection`, `apk-packing` |
+| **iOS** | `jailbreak-detection`, `debugger-detection`, `class-dump-exposure` |
+| **macOS** | `anti-debug`, `symbol-exposure`, `codesign-check` |
+| **Windows** | `anti-debug`, `integrity-check`, `dotnet-obfuscation-check` |
+| **web** | `sourcemap-exposure`, `js-obfuscation-check`, `devtools-detection` |
+| **common** | `hook-detection`, `value-encryption`, `kagura-obfuscation` |
+
+### Toolbelt — integrating real hardening tools
+
+ARE's own `protect` modules emit lightweight, source-level checks. For serious
+protection it points you at purpose-built tools and can emit their config
+(`are tools`):
+
+| Tool | Stage | What it does |
+|------|-------|--------------|
+| [Kagura](https://github.com/qusamulab/kagura) | protect | LLVM obfuscation & anti-tamper (string enc, CFG flattening, anti-debug, checksums) for native code. `are protect -m common.kagura-obfuscation` emits a `kagura.json`. |
+| [fuin](https://github.com/qusamulab/fuin) | protect | Android APK packer (AES-256-GCM DEX/.so/asset encryption). `are protect -m android.apk-packing` emits a pack recipe. |
+| [android-obfuscheck](https://github.com/qusamulab/android-obfuscheck) | diagnose | CI gate measuring R8/ProGuard coverage. `are protect -m android.dex-obfuscation-check` emits a GitHub Action. |
+| [shingan](https://github.com/qusamulab/shingan) | diagnose | Static+dynamic RE-exposure analysis → OWASP MASVS / SARIF. |
+| [Kohaku](https://github.com/qusamulab/kohaku) | monitor | Client SDK + server for the server-side trust decision ARE's checks should feed. |
 
 ## Quick start
 
@@ -47,24 +69,36 @@ CLI and reporting.
 npm install
 npm run build
 
-# List defense modules
+# List defense modules (optionally per platform)
 are list --platform android
 
-# Diagnose an Android app's source tree
+# List external hardening tools ARE can wire in
+are tools --platform android
+
+# Diagnose a source tree (android | ios | macos | windows | web | common)
 are diagnose ./path/to/app --platform android
+are diagnose ./path/to/webapp/dist --platform web --json
 
 # Emit hardening into ./.are-out
+are protect ./path/to/app --platform android              # all applicable modules
 are protect ./path/to/app --platform android --module android.frida-detection
+are protect ./path/to/app --platform android --module common.kagura-obfuscation --dry-run
 ```
 
 During development you can skip the build step with `npm run dev -- <args>`
 (e.g. `npm run dev -- list`).
 
+> **Point `web` at your build output.** The web modules inspect what actually
+> ships (shipped `.map` files, minification), so run them against `dist/` — ARE
+> deliberately does not skip build-output directories.
+
 ## Status
 
-Early scaffold. Implemented: core engine, scored diagnosis reports, and the
-first module — **Android Frida detection** (diagnose + protect). Everything in
-the roadmap table is next.
+Implemented: core engine, scored diagnosis reports, the shared source-scan /
+`presenceModule` factory, the external-tool toolbelt, and **21 modules across
+Android, iOS, macOS, Windows, web and common** — each with `diagnose` and, where
+it applies, `protect`. Direct packaged-artifact inspection (APK/IPA/PE/Mach-O
+decompilation) is the next step; today the modules scan source/build trees.
 
 ## License
 

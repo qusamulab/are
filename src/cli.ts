@@ -5,11 +5,19 @@ import path from "node:path";
 import { registry } from "./core/registry.js";
 import { registerBuiltins } from "./modules/index.js";
 import { buildReport, sortFindings } from "./core/report.js";
+import { TOOLBELT, toolsFor } from "./core/toolbelt.js";
 import type { Finding, Platform, Target } from "./core/types.js";
 
 registerBuiltins();
 
-const PLATFORMS: Platform[] = ["android", "ios", "windows", "macos", "common"];
+const PLATFORMS: Platform[] = [
+  "android",
+  "ios",
+  "windows",
+  "macos",
+  "web",
+  "common",
+];
 
 function parsePlatform(value: string): Platform {
   if ((PLATFORMS as string[]).includes(value)) return value as Platform;
@@ -63,6 +71,34 @@ program
   });
 
 program
+  .command("tools")
+  .description("List external hardening/analysis tools ARE can point you at")
+  .option("-p, --platform <platform>", "filter by platform")
+  .action((opts: { platform?: string }) => {
+    const tools = opts.platform
+      ? toolsFor(parsePlatform(opts.platform))
+      : TOOLBELT;
+    if (tools.length === 0) {
+      console.log(pc.gray("No tools match that platform."));
+      return;
+    }
+    const stageColor: Record<string, (s: string) => string> = {
+      protect: pc.green,
+      diagnose: pc.cyan,
+      monitor: pc.magenta,
+    };
+    for (const t of tools) {
+      console.log(
+        `${pc.bold(t.name)} ${stageColor[t.stage](`[${t.stage}]`)} ${pc.gray(`(${t.platforms.join(", ")})`)}`,
+      );
+      console.log(`  ${t.summary}`);
+      console.log(pc.gray(`  counters: ${t.counters.join(", ")}`));
+      console.log(pc.blue(`  ${t.repo}`));
+      console.log();
+    }
+  });
+
+program
   .command("diagnose")
   .description("Scan a target and report how exposed it is to RE tooling")
   .argument("<path>", "path to the app source dir or artifact")
@@ -97,6 +133,17 @@ program
       pc.bold(`Exposure score: ${report.exposureScore}`) +
         pc.gray(`  (lower is better; from ${report.modulesRun} module(s))`),
     );
+
+    const tools = toolsFor(target.platform);
+    if (tools.length > 0) {
+      console.log(
+        pc.gray(
+          `\nHardening tools for ${target.platform}: ${tools
+            .map((t) => t.name)
+            .join(", ")}  (see \`are tools -p ${target.platform}\`)`,
+        ),
+      );
+    }
   });
 
 program

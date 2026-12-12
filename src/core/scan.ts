@@ -1,0 +1,325 @@
+import { promises as fs, type Dirent } from "node:fs";
+import path from "node:path";
+import type {
+  DefenseModule,
+  Finding,
+  Platform,
+  ProtectOptions,
+  ProtectResult,
+  Severity,
+  Target,
+} from "./types.js";
+
+/**
+ * Shared scanning + module-building helpers.
+ *
+ * Most ARE modules follow the same shape: walk the target's source tree, look
+ * for whether a given class of defense is already present, and (optionally) emit
+ * ready-to-wire hardening snippets. This module factors that out so each defense
+ * is a small declaration rather than a copy of the same filesystem plumbing —
+ * mirroring how REA registers one analysis provider per tool.
+ */
+
+/** Source-ish extensions worth scanning by default. */
+export const SOURCE_EXTENSIONS = new Set([
+  ".kt",
+  ".java",
+  ".smali",
+  ".c",
+  ".cc",
+  ".cpp",
+  ".cxx",
+  ".m",
+  ".mm",
+  ".h",
+  ".hpp",
+  ".swift",
+  ".cs",
+  ".fs",
+  ".vb",
+  ".js",
+  ".mjs",
+  ".cjs",
+  ".jsx",
+  ".ts",
+  ".tsx",
+  ".vue",
+  ".svelte",
+  ".gradle",
+  ".kts",
+  ".pro",        // proguard rules
+  ".csproj",
+  ".vbproj",
+  ".fsproj",
+  ".plist",
+  ".json",
+  ".txt",
+]);
+
+/**
+ * Directories never worth walking into: dependencies, VCS, IDE/build caches and
+ * ARE's own output. NOTE we deliberately do NOT skip build-output dirs like
+ * `dist`/`build`/`out` — for web (and some native) targets the emitted output is
+ * exactly what we need to inspect (shipped source maps, minification, …).
+ */
+const SKIP_DIRS = new Set([
+  "node_modules",
+  ".git",
+  ".are-out",
+  ".gradle",
+  ".idea",
+  ".svn",
+  ".hg",
+  "Pods",
+  "Carthage",
+  "DerivedData",
+]);
+
+const DEFAULT_MAX_FILES = 8000;
+
+export interface WalkOptions {
+  extensions?: Set<string>;
+  maxFiles?: number;
+}
+
+/** Recursively collect source files under `dir`, honouring skip-lists and limits. */
+export async function walkSource(
+  dir: string,
+  options: WalkOptions = {},
+): Promise<string[]> {
+  const extensions = options.extensions ?? SOURCE_EXTENSIONS;
+  const maxFiles = options.maxFiles ?? DEFAULT_MAX_FILES;
+  const acc: string[] = [];
+
+  async function recurse(current: string): Promise<void> {
+    if (acc.length >= maxFiles) return;
+    let entries: Dirent[];
+    try {
+      entries = await fs.readdir(current, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (acc.length >= maxFiles) return;
+      if (entry.name.startsWith(".") && entry.isDirectory()) {
+        if (SKIP_DIRS.has(entry.name)) continue;
+      }
+      if (SKIP_DIRS.has(entry.name)) continue;
+      const full = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        await recurse(full);
+      } else if (extensions.has(path.extname(entry.name).toLowerCase())) {
+        acc.push(full);
+      }
+    }
+  }
+
+  await recurse(dir);
+  return acc;
+}
+
+export interface ScanResult {
+  /** Every file that was read. */
+  filesScanned: number;
+  /** Relative paths of files that matched at least one indicator. */
+  matched: string[];
+  /** Indicators that fired, de-duplicated. */
+  hits: string[];
+}
+
+/**
+ * Scan a source tree for case-insensitive `indicators`. Returns which files
+ * matched and which indicators fired. Used both to confirm a defense is present
+ * and to locate exposure (e.g. leaked source-map comments).
+ */
+export async function scanSource(
+  root: string,
+  indicators: string[],
+  options: WalkOptions = {},
+): Promise<ScanResult> {
+  const files = await walkSource(root, options);
+  const needles = indicators.map((i) => i.toLowerCase());
+  const matched: string[] = [];
+  const hits = new Set<string>();
+  for (const file of files) {
+    const text = (await fs.readFile(file, "utf8").catch(() => "")).toLowerCase();
+    if (!text) continue;
+    let fileMatched = false;
+    for (let i = 0; i < needles.length; i++) {
+      if (text.includes(needles[i])) {
+        hits.add(indicators[i]);
+        fileMatched = true;
+      }
+    }
+    if (fileMatched) matched.push(path.relative(root, file));
+  }
+  return { filesScanned: files.length, matched, hits: [...hits] };
+}
+
+/** Classify a target path; returns a short-circuit Finding when it can't be scanned. */
+export async function guardTarget(
+  target: Target,
+  moduleId: string,
+  platform: Platform,
+  threats: string[],
+  nonDirHint: string,
+): Promise<Finding | null> {
+  const stat = await fs.stat(target.path).catch(() => null);
+  if (!stat) {
+    return {
+      id: `${moduleId}.target-missing`,
+      title: "Target path not found",
+      platform,
+      severity: "info",
+      description: `Could not read target at ${target.path}.`,
+      threats,
+    };
+  }
+  if (!stat.isDirectory()) {
+    return {
+      id: `${moduleId}.needs-source`,
+      title: "Point ARE at the source directory",
+      platform,
+      severity: "info",
+      description: nonDirHint,
+      threats,
+    };
+  }
+  return null;
+}
+
+/** Write a set of named files under `outDir/subdir`, honouring dry-run. */
+export async function emitFiles(
+  options: ProtectOptions,
+  subdir: string[],
+  files: Record<string, string>,
+): Promise<string[]> {
+  const dir = path.resolve(options.outDir, ...subdir);
+  const written: string[] = [];
+  if (!options.dryRun) await fs.mkdir(dir, { recursive: true });
+  for (const [name, content] of Object.entries(files)) {
+    const dest = path.join(dir, name);
+    if (!options.dryRun) await fs.writeFile(dest, content, "utf8");
+    written.push(dest);
+  }
+  return options.dryRun ? [] : written;
+}
+
+/**
+ * Declarative config for the most common ARE pattern: "does this source tree
+ * already contain a given class of client-side defense, and if not, emit it?"
+ */
+export interface PresenceModuleConfig {
+  id: string;
+  name: string;
+  platform: Platform;
+  description: string;
+  threats: string[];
+  /** Substrings whose presence means the defense already exists. */
+  indicators: string[];
+  /** Severity reported when NO indicator is found. */
+  missingSeverity: Severity;
+  missingTitle: string;
+  missingDescription: string;
+  presentTitle: string;
+  presentDescription: string;
+  /** Hint shown when the target isn't a directory. */
+  nonDirHint?: string;
+  /** Platforms this module should NOT apply to (only meaningful for `common`). */
+  excludePlatforms?: Platform[];
+  extensions?: Set<string>;
+  /** When provided, the module gains a `protect` that writes these files. */
+  emit?: {
+    subdir: string[];
+    files: Record<string, string>;
+    summary: string;
+    manualSteps: string[];
+  };
+}
+
+/**
+ * Build a {@link DefenseModule} for the "is this defense present?" pattern.
+ * Keeps each concrete module to a short declaration.
+ */
+export function presenceModule(config: PresenceModuleConfig): DefenseModule {
+  const nonDirHint =
+    config.nonDirHint ??
+    "Point ARE at the app's source directory. Inspecting a packaged artifact directly is planned.";
+
+  const module: DefenseModule = {
+    id: config.id,
+    name: config.name,
+    platform: config.platform,
+    description: config.description,
+    threats: config.threats,
+
+    appliesTo(target: Target): boolean {
+      if (config.excludePlatforms?.includes(target.platform)) return false;
+      return (
+        target.platform === config.platform || config.platform === "common"
+      );
+    },
+
+    async diagnose(target: Target): Promise<Finding[]> {
+      const guard = await guardTarget(
+        target,
+        config.id,
+        config.platform,
+        config.threats,
+        nonDirHint,
+      );
+      if (guard) return [guard];
+
+      const scan = await scanSource(target.path, config.indicators, {
+        extensions: config.extensions,
+      });
+
+      if (scan.matched.length === 0) {
+        return [
+          {
+            id: `${config.id}.missing`,
+            title: config.missingTitle,
+            platform: config.platform,
+            severity: config.missingSeverity,
+            description: config.missingDescription,
+            threats: config.threats,
+            evidence: [`scanned ${scan.filesScanned} source file(s), 0 matched`],
+            remediation: config.emit
+              ? `Run \`are protect --module ${config.id}\`.`
+              : undefined,
+          },
+        ];
+      }
+
+      return [
+        {
+          id: `${config.id}.present`,
+          title: config.presentTitle,
+          platform: config.platform,
+          severity: "info",
+          description: config.presentDescription,
+          threats: config.threats,
+          evidence: scan.matched.slice(0, 20),
+        },
+      ];
+    },
+  };
+
+  if (config.emit) {
+    const emit = config.emit;
+    module.protect = async (
+      _target: Target,
+      options: ProtectOptions,
+    ): Promise<ProtectResult> => {
+      const written = await emitFiles(options, emit.subdir, emit.files);
+      return {
+        moduleId: config.id,
+        summary: emit.summary,
+        written,
+        manualSteps: emit.manualSteps,
+      };
+    };
+  }
+
+  return module;
+}
