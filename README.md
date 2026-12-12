@@ -118,11 +118,14 @@ are diagnose ./app-release.apk --html  are.html    # self-contained page
 # Emit hardening into ./.are-out
 are protect ./path/to/app --platform android              # all applicable modules
 are protect ./path/to/app --platform android --module android.frida-detection
+are diagnose ./app --json > d.json && are protect ./app --from-diagnosis d.json   # emit only what is missing; writes .are-out/WIRING.md
 are protect ./path/to/app --platform android --module common.kagura-obfuscation --dry-run
 
 # Monitor: collect the runtime detection events the emitted checks report
 are monitor --port 7879                 # ingest POSTed events, Ctrl-C for a summary
-are monitor --report .are-out/events.jsonl   # aggregate a saved capture, offline
+are monitor --report .are-out/events.jsonl   # aggregate a saved capture, offline (flags anomalies)
+are monitor --token "$T" --secret "$S" --forward https://kohaku.example/ingest   # authed, signed, forwarded; dashboard at /dashboard
+# Non-loopback binds require --token or --secret. Clients sign: X-ARE-Signature: sha256=HMAC(body)
 ```
 
 The checks ARE emits all end by reporting hits to your server for the real
@@ -149,7 +152,7 @@ During development you can skip the build step with `npm run dev -- <args>`
 Implemented and usable end-to-end:
 
 - **All three pillars** — `diagnose`, `protect`, `monitor` — plus `list` and `tools`.
-- **35 modules** across Android, iOS, macOS, Windows, web and common, each with
+- **37 modules** across Android, iOS, macOS, Windows, web and common, each with
   `diagnose` and (where it applies) `protect`.
 - **Source *and* packaged-artifact inspection** — point ARE at a source/build
   tree or straight at a `.apk`/`.aab`/`.ipa`/`.exe`/`.dll`/Mach-O/`.so`; a

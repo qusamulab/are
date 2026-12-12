@@ -76,15 +76,15 @@ authoritative rather than heuristic.
 
 ## v0.5 — Protect depth 🛡️
 
-- [ ] `are protect --from-diagnosis` — emit only what the diagnosis found missing.
-- [ ] Attestation server-verification stubs (Play Integrity / App Attest).
-- [ ] Combined wiring guide + an index of everything emitted.
+- [x] `are protect --from-diagnosis` — emit only what the diagnosis found missing.
+- [x] Attestation server-verification stubs (Play Integrity / App Attest).
+- [x] Combined wiring guide + an index of everything emitted.
 
 ## v0.6 — Monitor depth 📡
 
-- [ ] Ingest auth token; signed events.
-- [ ] Forward events to a real backend (Kohaku) via webhook.
-- [ ] Per-event severity scoring, rate/anomaly surfacing, minimal dashboard.
+- [x] Ingest auth token; signed events.
+- [x] Forward events to a real backend (Kohaku) via webhook.
+- [x] Per-event severity scoring, rate/anomaly surfacing, minimal dashboard.
 
 ## v1.0 — Hardening & polish 🏁
 

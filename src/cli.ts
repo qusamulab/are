@@ -10,6 +10,11 @@ import {
   summarize,
   formatSummary,
   toJsonl,
+  authorize,
+  eventSeverity,
+  findAnomalies,
+  forwardEvent,
+  dashboardHtml,
   EventValidationError,
   type ThreatEvent,
 } from "./core/monitor.js";
@@ -28,6 +33,8 @@ import { evaluateGate, parseBaseline } from "./core/gate.js";
 import { loadPlugins, PluginError } from "./core/plugins.js";
 import { excludeFromScan } from "./core/scan.js";
 import { runInit } from "./core/init.js";
+import { gapModuleIds, parseDiagnosisReport, renderWiringGuide, DiagnosisFileError } from "./core/wiring.js";
+import type { ProtectResult } from "./core/types.js";
 import { TOOLBELT, toolsFor, toolsForModule } from "./core/toolbelt.js";
 import type { ExternalTool } from "./core/toolbelt.js";
 import type { Finding, Platform, Target } from "./core/types.js";
@@ -309,6 +316,7 @@ program
   .option("-c, --config <file>", "path to are.config.json")
   .option("-m, --module <id>", "run only this module (default: all applicable with protect)")
   .option("--only-missing", "emit only for modules whose diagnosis found a gap")
+  .option("--from-diagnosis <file>", "emit only for modules with gaps in a saved `are diagnose --json` report (no re-scan)")
   .option("-o, --out <dir>", "output directory for generated hardening", ".are-out")
   .option("--dry-run", "describe actions without writing files")
   .action(
@@ -320,6 +328,7 @@ program
         config?: string;
         module?: string;
         onlyMissing?: boolean;
+        fromDiagnosis?: string;
         out: string;
         dryRun?: boolean;
       },
@@ -347,16 +356,31 @@ program
         modules = modules.filter((m) => gapModules.has(m.id));
         console.log(pc.gray(`--only-missing: ${modules.length} module(s) have gaps to fix.\n`));
       }
+      if (opts.fromDiagnosis) {
+        const text = await readFile(path.resolve(opts.fromDiagnosis), "utf8");
+        const gaps = gapModuleIds(parseDiagnosisReport(text));
+        modules = modules.filter((m) => gaps.has(m.id));
+        console.log(pc.gray(`--from-diagnosis: ${modules.length} module(s) have gaps to fix.\n`));
+      }
       if (modules.length === 0) {
         console.log(pc.gray("No protect-capable modules apply to this target."));
         return;
       }
+      const results: ProtectResult[] = [];
       for (const m of modules) {
         const result = await m.protect!(target, { outDir: opts.out, dryRun: opts.dryRun });
+        results.push(result);
         console.log(`${pc.bold(result.moduleId)}: ${result.summary}`);
         for (const w of result.written) console.log(pc.green(`  wrote ${w}`));
         for (const step of result.manualSteps ?? []) console.log(pc.yellow(`  todo: ${step}`));
         console.log();
+      }
+      if (!opts.dryRun) {
+        const names = Object.fromEntries(modules.map((m) => [m.id, m.name]));
+        const guide = path.resolve(opts.out, "WIRING.md");
+        await mkdir(path.dirname(guide), { recursive: true });
+        await writeFile(guide, renderWiringGuide(target, results, names), "utf8");
+        console.log(pc.bold(`Wiring guide: ${guide}`));
       }
     },
   );
@@ -383,6 +407,10 @@ program
     }
   });
 
+function isLoopback(host: string): boolean {
+  return host === "127.0.0.1" || host === "::1" || host === "localhost";
+}
+
 program
   .command("monitor")
   .description(
@@ -391,16 +419,33 @@ program
   .option("-P, --port <n>", "ingest port for POSTed events", "7879")
   .option("-H, --host <host>", "bind address", "127.0.0.1")
   .option("-o, --out <file>", "append received events as JSON Lines", ".are-out/events.jsonl")
+  .option("--token <token>", "require `Authorization: Bearer <token>` (or ARE_MONITOR_TOKEN / config monitor.token)")
+  .option("--secret <secret>", "require HMAC-SHA256 `X-ARE-Signature` (or ARE_MONITOR_SECRET / config monitor.secret)")
+  .option("--forward <url>", "also POST each event (signed) to a backend webhook, e.g. Kohaku")
+  .option("--config <file>", "path to are.config.json")
   .option("--report <file>", "print an aggregated report from a saved JSONL file and exit")
   .action(
-    async (opts: { port: string; host: string; out: string; report?: string }) => {
+    async (opts: { port: string; host: string; out: string; report?: string; token?: string; secret?: string; forward?: string; config?: string }) => {
       // Offline report mode: summarise a previously captured file.
       if (opts.report) {
         const text = await readFile(path.resolve(opts.report), "utf8");
         const events = parseJsonl(text);
         console.log(pc.bold(`\nARE monitor report — ${opts.report}\n`));
         for (const line of formatSummary(summarize(events))) console.log(line);
+        for (const a of findAnomalies(events)) {
+          console.log(pc.yellow(`anomaly: ${a.kind} ${a.key} — ${a.count} events from ${a.windowStart}`));
+        }
         console.log();
+        return;
+      }
+
+      const cfg = (await loadConfig(opts.config, [process.cwd()])).config.monitor ?? {};
+      const token = opts.token ?? process.env.ARE_MONITOR_TOKEN ?? cfg.token;
+      const secret = opts.secret ?? process.env.ARE_MONITOR_SECRET ?? cfg.secret;
+      const forward = opts.forward ?? cfg.forward;
+      if (!isLoopback(opts.host) && !token && !secret) {
+        console.error(pc.red("Refusing to bind a non-loopback address without --token or --secret."));
+        process.exitCode = 2;
         return;
       }
 
@@ -416,6 +461,14 @@ program
       const events: ThreatEvent[] = [];
 
       const server = createServer((req, res) => {
+        if (req.method === "GET" && req.url === "/dashboard") {
+          if (token && !authorize(req.headers, "", { token }).ok) {
+            res.writeHead(401).end("unauthorized");
+            return;
+          }
+          res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(dashboardHtml(events));
+          return;
+        }
         if (req.method === "GET") {
           res.writeHead(200, { "content-type": "text/plain" });
           res.end(
@@ -441,13 +494,24 @@ program
         });
         req.on("end", async () => {
           if (tooBig) return;
+          const auth = authorize(req.headers, body, { token, secret });
+          if (!auth.ok) {
+            res.writeHead(401, { "content-type": "application/json" }).end(JSON.stringify({ error: auth.reason }));
+            return;
+          }
           try {
             const event = parseEvent(JSON.parse(body));
             events.push(event);
             await appendFile(outPath, toJsonl(event) + "\n", "utf8");
-            const color = SEVERITY_COLOR.high;
+            const sev = eventSeverity(event);
+            const color = SEVERITY_COLOR[sev];
+            if (forward) {
+              forwardEvent(forward, event, { token, secret }).catch((e) =>
+                console.error(pc.yellow(`forward failed: ${e instanceof Error ? e.message : e}`)),
+              );
+            }
             console.log(
-              `${color(`[${event.platform}]`)} ${pc.bold(event.app)} ${pc.gray(event.module)} ← ${event.indicators.join(", ")}` +
+              `${color(`[${sev}/${event.platform}]`)} ${pc.bold(event.app)} ${pc.gray(event.module)} ← ${event.indicators.join(", ")}` +
                 (event.deviceId ? pc.gray(`  (${event.deviceId})`) : ""),
             );
             res.writeHead(202, { "content-type": "application/json" }).end('{"ok":true}');
@@ -484,7 +548,7 @@ program
   );
 
 program.parseAsync(process.argv).catch((err) => {
-  const known = err instanceof TargetError || err instanceof ConfigError || err instanceof PluginError;
+  const known = err instanceof DiagnosisFileError || err instanceof TargetError || err instanceof ConfigError || err instanceof PluginError;
   console.error(pc.red(err instanceof Error ? err.message : String(err)));
   if (!known && process.env.ARE_DEBUG && err instanceof Error) console.error(err.stack);
   // Exit codes: 1 = CI gate failed, 2 = usage/config/tool error.

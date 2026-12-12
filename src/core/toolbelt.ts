@@ -382,6 +382,7 @@ export const TOOLBELT: ExternalTool[] = [
       "android.signing-scheme",
       "android.emulator-detection",
       "android.frida-detection",
+      "android.play-integrity",
     ],
   },
   {
@@ -395,7 +396,7 @@ export const TOOLBELT: ExternalTool[] = [
     free: true,
     platforms: ["ios"],
     counters: ["jailbreak", "tampering", "cloned app"],
-    modules: ["ios.jailbreak-detection", "ios.debugger-detection"],
+    modules: ["ios.jailbreak-detection", "ios.debugger-detection", "ios.app-attest"],
   },
 ];
 
