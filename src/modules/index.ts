@@ -6,6 +6,8 @@ import { androidDebuggerDetection } from "./android/debugger-detection.js";
 import { androidDexObfuscationCheck } from "./android/dex-obfuscation-check.js";
 import { androidRepackageDetection } from "./android/repackage-detection.js";
 import { androidApkPacking } from "./android/apk-packing.js";
+import { androidManifestExposure } from "./android/manifest-exposure.js";
+import { androidSigningScheme } from "./android/signing-scheme.js";
 
 import { iosJailbreakDetection } from "./ios/jailbreak-detection.js";
 import { iosDebuggerDetection } from "./ios/debugger-detection.js";
@@ -26,6 +28,18 @@ import { webDevtoolsDetection } from "./web/devtools-detection.js";
 import { commonHookDetection } from "./common/hook-detection.js";
 import { commonValueEncryption } from "./common/value-encryption.js";
 import { kaguraObfuscation } from "./common/kagura-obfuscation.js";
+import { commonBinaryHardening } from "./common/binary-hardening.js";
+import { androidSslPinning } from "./android/ssl-pinning.js";
+import { androidEmulatorDetection } from "./android/emulator-detection.js";
+import { iosSslPinning } from "./ios/ssl-pinning.js";
+import { iosKeychainExposure } from "./ios/keychain-exposure.js";
+import { webWasmExposure } from "./web/wasm-exposure.js";
+import { webCspCheck } from "./web/csp-check.js";
+import { webAutomationDetection } from "./web/automation-detection.js";
+import { commonSecretLeak } from "./common/secret-leak.js";
+import { commonUnityExposure } from "./common/unity-exposure.js";
+import { commonFlutterExposure } from "./common/flutter-exposure.js";
+import { commonElectronExposure } from "./common/electron-exposure.js";
 
 /**
  * Register all built-in defense modules. One module counters one class of RE
@@ -40,11 +54,17 @@ export function registerBuiltins(): void {
   registry.register(androidDexObfuscationCheck);
   registry.register(androidRepackageDetection);
   registry.register(androidApkPacking);
+  registry.register(androidManifestExposure);
+  registry.register(androidSigningScheme);
+  registry.register(androidSslPinning);
+  registry.register(androidEmulatorDetection);
 
   // iOS — countering lldb / class-dump / jailbreak-based tooling.
   registry.register(iosJailbreakDetection);
   registry.register(iosDebuggerDetection);
   registry.register(iosClassDumpExposure);
+  registry.register(iosSslPinning);
+  registry.register(iosKeychainExposure);
 
   // macOS — countering lldb / Ghidra-IDA-Hopper / task-port reads.
   registry.register(macosAntiDebug);
@@ -60,9 +80,17 @@ export function registerBuiltins(): void {
   registry.register(webSourcemapExposure);
   registry.register(webJsObfuscationCheck);
   registry.register(webDevtoolsDetection);
+  registry.register(webWasmExposure);
+  registry.register(webCspCheck);
+  registry.register(webAutomationDetection);
 
   // Common — runtime defenses + native obfuscator integration.
   registry.register(commonHookDetection);
   registry.register(commonValueEncryption);
   registry.register(kaguraObfuscation);
+  registry.register(commonBinaryHardening);
+  registry.register(commonSecretLeak);
+  registry.register(commonUnityExposure);
+  registry.register(commonFlutterExposure);
+  registry.register(commonElectronExposure);
 }

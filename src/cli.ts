@@ -3,7 +3,7 @@ import { Command } from "commander";
 import pc from "picocolors";
 import path from "node:path";
 import { createServer } from "node:http";
-import { appendFile, mkdir, readFile, writeFile, stat as st } from "node:fs/promises";
+import { appendFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import {
   parseEvent,
   parseJsonl,
@@ -15,8 +15,19 @@ import {
 } from "./core/monitor.js";
 import { registry } from "./core/registry.js";
 import { registerBuiltins } from "./modules/index.js";
-import { buildReport, sortFindings, toSarif, toHtml } from "./core/report.js";
-import { detectKind, platformForKind } from "./core/artifact.js";
+import { toSarif, toHtml, toMarkdown } from "./core/report.js";
+import { diagnose, resolveTarget, selectModules, TargetError } from "./core/engine.js";
+import {
+  loadConfig,
+  parseSeverity,
+  ConfigError,
+  type AreConfig,
+  type LoadedConfig,
+} from "./core/config.js";
+import { evaluateGate, parseBaseline } from "./core/gate.js";
+import { loadPlugins, PluginError } from "./core/plugins.js";
+import { excludeFromScan } from "./core/scan.js";
+import { runInit } from "./core/init.js";
 import { TOOLBELT, toolsFor, toolsForModule } from "./core/toolbelt.js";
 import type { ExternalTool } from "./core/toolbelt.js";
 import type { Finding, Platform, Target } from "./core/types.js";
@@ -70,7 +81,7 @@ program
   .description(
     "ARE — Anti Reverse Engineering. Diagnose, harden, and monitor your own apps against RE tooling.",
   )
-  .version("0.0.1");
+  .version("0.3.0");
 
 program
   .command("list")
@@ -133,119 +144,193 @@ program
     }
   });
 
+/** Load config + .areignore and register any plugin modules. */
+async function setup(targetPath: string | undefined, explicitConfig?: string): Promise<LoadedConfig> {
+  const dirs: string[] = [];
+  if (targetPath) {
+    const abs = path.resolve(targetPath);
+    const st = await stat(abs).catch(() => null);
+    if (st) dirs.push(st.isDirectory() ? abs : path.dirname(abs));
+  }
+  dirs.push(process.cwd());
+  const loaded = await loadConfig(explicitConfig, dirs);
+  if (loaded.config.plugins?.length) {
+    const base = loaded.path ? path.dirname(loaded.path) : process.cwd();
+    const ids = await loadPlugins(registry, loaded.config.plugins, base);
+    if (ids.length) console.error(pc.gray(`loaded ${ids.length} plugin module(s): ${ids.join(", ")}`));
+  }
+  return loaded;
+}
+
+/** Write a report file; GitHub's step summary must be appended, not replaced. */
+async function writeReportFile(file: string, content: string): Promise<void> {
+  const abs = path.resolve(file);
+  const summary = process.env.GITHUB_STEP_SUMMARY;
+  if (summary && path.resolve(summary) === abs) await appendFile(abs, content, "utf8");
+  else await writeFile(abs, content, "utf8");
+}
+
 program
   .command("diagnose")
   .description("Scan a target and report how exposed it is to RE tooling")
   .argument("<path>", "path to the app source dir or artifact (.apk/.ipa/.exe/.so/…)")
   .option("-p, --platform <platform>", "target platform (auto-detected for known artifacts)")
   .option("-k, --kind <kind>", "target kind (apk, ipa, source-dir, ...)")
+  .option("-c, --config <file>", "path to are.config.json (default: searched in target dir, then cwd)")
   .option("--json", "output the report as JSON")
   .option("--sarif <file>", "write a SARIF 2.1.0 report to <file>")
   .option("--html <file>", "write an HTML report to <file>")
+  .option("--markdown <file>", "write a Markdown report (appended if it is $GITHUB_STEP_SUMMARY)")
+  .option("--fail-on <severity>", "exit 1 if a finding at/above this severity is present (info|low|medium|high|critical)")
+  .option("--max-score <n>", "exit 1 if the exposure score exceeds <n>")
+  .option("--baseline <file>", "compare to a saved report; the gate then fails only on regressions")
+  .option("--save-baseline <file>", "save this run's report as JSON for later --baseline use (gate is not enforced on this run)")
   .action(
     async (
       targetPath: string,
       opts: {
         platform?: string;
         kind?: string;
+        config?: string;
         json?: boolean;
         sarif?: string;
         html?: string;
+        markdown?: string;
+        failOn?: string;
+        maxScore?: string;
+        baseline?: string;
+        saveBaseline?: string;
       },
     ) => {
-    const resolvedPath = path.resolve(targetPath);
+      // With --json, stdout must stay machine-readable: chatter goes to stderr.
+      const say = opts.json ? console.error : console.log;
 
-    // Auto-detect platform/kind from the artifact when not given.
-    const stat = await st(resolvedPath).catch(() => null);
-    const detectedKind = stat ? await detectKind(resolvedPath, stat.isDirectory()) : "unknown";
-    let platform: Platform;
-    if (opts.platform) {
-      platform = parsePlatform(opts.platform);
-    } else {
-      const inferred = platformForKind(detectedKind);
-      if (!inferred) {
-        console.error(
-          pc.red(
-            `Could not infer platform from "${targetPath}" (kind=${detectedKind}). Pass --platform.`,
-          ),
-        );
-        process.exitCode = 1;
-        return;
+      const loaded = await setup(targetPath, opts.config);
+      const cfg: AreConfig = loaded.config;
+      // Reports/baselines we read or write must never be scanned as evidence.
+      excludeFromScan(opts.sarif, opts.html, opts.markdown, opts.saveBaseline, opts.baseline, opts.config);
+      const target = await resolveTarget(targetPath, {
+        platform: opts.platform ? parsePlatform(opts.platform) : undefined,
+        kind: opts.kind,
+        config: cfg,
+      });
+      const { report, suppressed } = await diagnose(registry, target, {
+        config: cfg,
+        ignore: loaded.ignoreFromFile,
+      });
+
+      // Gate settings: flags override config.
+      const failOn = opts.failOn ? parseSeverity(opts.failOn) : cfg.failOn;
+      let maxScore = cfg.maxScore;
+      if (opts.maxScore !== undefined) {
+        maxScore = Number(opts.maxScore);
+        if (!Number.isFinite(maxScore) || maxScore < 0) throw new ConfigError(`--max-score must be a non-negative number`);
       }
-      platform = inferred;
-    }
+      const baseline = opts.baseline
+        ? parseBaseline(await readFile(path.resolve(opts.baseline), "utf8"))
+        : undefined;
+      const gate = evaluateGate(report, { failOn, maxScore, baseline });
 
-    const target: Target = {
-      path: resolvedPath,
-      platform,
-      kind: opts.kind ?? detectedKind,
-    };
-    const modules = registry.applicableTo(target);
-    const findings: Finding[] = [];
-    for (const m of modules) {
-      findings.push(...(await m.diagnose(target)));
-    }
-    const report = buildReport(target, sortFindings(findings), modules.length);
+      if (opts.sarif) {
+        await writeFile(path.resolve(opts.sarif), JSON.stringify(toSarif(report), null, 2), "utf8");
+        say(pc.green(`wrote SARIF report to ${opts.sarif}`));
+      }
+      if (opts.html) {
+        await writeFile(path.resolve(opts.html), toHtml(report), "utf8");
+        say(pc.green(`wrote HTML report to ${opts.html}`));
+      }
+      if (opts.markdown) {
+        const d = gate.diff;
+        await writeReportFile(
+          opts.markdown,
+          toMarkdown(report, {
+            suppressed: suppressed.length,
+            diff: d && {
+              added: d.added.length,
+              resolved: d.resolved.length,
+              worsened: d.worsened.length,
+              scoreDelta: d.scoreDelta,
+            },
+          }),
+        );
+        say(pc.green(`wrote Markdown report to ${opts.markdown}`));
+      }
+      if (opts.saveBaseline) {
+        await writeFile(path.resolve(opts.saveBaseline), JSON.stringify(report, null, 2), "utf8");
+        say(pc.green(`saved baseline to ${opts.saveBaseline}`));
+      }
 
-    if (opts.sarif) {
-      await writeFile(path.resolve(opts.sarif), JSON.stringify(toSarif(report), null, 2), "utf8");
-      console.log(pc.green(`wrote SARIF report to ${opts.sarif}`));
-    }
-    if (opts.html) {
-      await writeFile(path.resolve(opts.html), toHtml(report), "utf8");
-      console.log(pc.green(`wrote HTML report to ${opts.html}`));
-    }
-    if (opts.json) {
-      console.log(JSON.stringify(report, null, 2));
-      return;
-    }
-    if ((opts.sarif || opts.html) && findings.length === 0) {
-      // reports already written; still print a short summary below
-    }
-    console.log(pc.bold(`\nARE diagnosis — ${target.path}`));
-    console.log(pc.gray(`platform=${target.platform} kind=${target.kind} modules=${modules.length}\n`));
-    if (findings.length === 0) {
-      console.log(pc.gray("No applicable modules produced findings.\n"));
-    } else {
-      report.findings.forEach(printFinding);
-    }
-    console.log(
-      pc.bold(`Exposure score: ${report.exposureScore}`) +
-        pc.gray(`  (lower is better; from ${report.modulesRun} module(s))`),
-    );
+      if (opts.json) {
+        console.log(JSON.stringify(report, null, 2));
+      } else {
+        console.log(pc.bold(`\nARE diagnosis — ${target.path}`));
+        console.log(pc.gray(`platform=${target.platform} kind=${target.kind} modules=${report.modulesRun}\n`));
+        if (report.findings.length === 0) console.log(pc.gray("No findings.\n"));
+        else report.findings.forEach(printFinding);
+        console.log(
+          pc.bold(`Exposure score: ${report.exposureScore}`) +
+            pc.gray(`  (lower is better; from ${report.modulesRun} module(s))`),
+        );
+        if (suppressed.length) console.log(pc.gray(`${suppressed.length} finding(s) suppressed by ignore rules.`));
+        if (gate.diff) {
+          const d = gate.diff;
+          console.log(
+            pc.gray(
+              `vs baseline: ${d.scoreDelta >= 0 ? "+" : ""}${d.scoreDelta} score, ${d.added.length} new, ${d.worsened.length} worsened, ${d.resolved.length} resolved`,
+            ),
+          );
+        }
+        const tools = toolsFor(target.platform);
+        if (tools.length > 0) {
+          console.log(
+            pc.gray(`\nHardening tools for ${target.platform}: ${tools.map((t) => t.name).join(", ")}  (see \`are tools -p ${target.platform}\`)`),
+          );
+        }
+      }
 
-    const tools = toolsFor(target.platform);
-    if (tools.length > 0) {
-      console.log(
-        pc.gray(
-          `\nHardening tools for ${target.platform}: ${tools
-            .map((t) => t.name)
-            .join(", ")}  (see \`are tools -p ${target.platform}\`)`,
-        ),
-      );
-    }
-  });
+      if (!gate.passed && opts.saveBaseline) {
+        // Recording a baseline is not a verdict on the build.
+        say(pc.yellow(`gate not enforced while saving a baseline (${gate.reasons.length} issue(s) recorded)`));
+      } else if (!gate.passed) {
+        for (const r of gate.reasons) console.error(pc.red(`✗ gate failed: ${r}`));
+        process.exitCode = 1;
+      } else if (failOn || maxScore !== undefined) {
+        say(pc.green("✓ gate passed"));
+      }
+    },
+  );
 
 program
   .command("protect")
   .description("Emit hardening for a target using one or more modules")
   .argument("<path>", "path to the app source dir or artifact")
-  .requiredOption("-p, --platform <platform>", "target platform")
-  .option("-k, --kind <kind>", "target kind", "source-dir")
+  .option("-p, --platform <platform>", "target platform (auto-detected for known artifacts)")
+  .option("-k, --kind <kind>", "target kind")
+  .option("-c, --config <file>", "path to are.config.json")
   .option("-m, --module <id>", "run only this module (default: all applicable with protect)")
+  .option("--only-missing", "emit only for modules whose diagnosis found a gap")
   .option("-o, --out <dir>", "output directory for generated hardening", ".are-out")
   .option("--dry-run", "describe actions without writing files")
   .action(
     async (
       targetPath: string,
-      opts: { platform: string; kind: string; module?: string; out: string; dryRun?: boolean },
+      opts: {
+        platform?: string;
+        kind?: string;
+        config?: string;
+        module?: string;
+        onlyMissing?: boolean;
+        out: string;
+        dryRun?: boolean;
+      },
     ) => {
-      const target: Target = {
-        path: path.resolve(targetPath),
-        platform: parsePlatform(opts.platform),
+      const loaded = await setup(targetPath, opts.config);
+      const target = await resolveTarget(targetPath, {
+        platform: opts.platform ? parsePlatform(opts.platform) : undefined,
         kind: opts.kind,
-      };
-      let modules = registry.applicableTo(target).filter((m) => m.protect);
+        config: loaded.config,
+      });
+      let modules = selectModules(registry, target, loaded.config).filter((m) => m.protect);
       if (opts.module) {
         modules = modules.filter((m) => m.id === opts.module);
         if (modules.length === 0) {
@@ -253,6 +338,14 @@ program
           process.exitCode = 1;
           return;
         }
+      }
+      if (opts.onlyMissing) {
+        const { report } = await diagnose(registry, target, { config: loaded.config, ignore: loaded.ignoreFromFile });
+        const gapModules = new Set(
+          report.findings.filter((f) => f.severity !== "info").map((f) => f.id.split(".").slice(0, 2).join(".")),
+        );
+        modules = modules.filter((m) => gapModules.has(m.id));
+        console.log(pc.gray(`--only-missing: ${modules.length} module(s) have gaps to fix.\n`));
       }
       if (modules.length === 0) {
         console.log(pc.gray("No protect-capable modules apply to this target."));
@@ -262,11 +355,33 @@ program
         const result = await m.protect!(target, { outDir: opts.out, dryRun: opts.dryRun });
         console.log(`${pc.bold(result.moduleId)}: ${result.summary}`);
         for (const w of result.written) console.log(pc.green(`  wrote ${w}`));
-        for (const s of result.manualSteps ?? []) console.log(pc.yellow(`  todo: ${s}`));
+        for (const step of result.manualSteps ?? []) console.log(pc.yellow(`  todo: ${step}`));
         console.log();
       }
     },
   );
+
+program
+  .command("init")
+  .description("Scaffold are.config.json, .areignore and a GitHub Actions workflow")
+  .argument("[dir]", "project directory", ".")
+  .option("-p, --platform <platform>", "pin the platform in the config")
+  .option("-a, --artifact <path>", "what the CI job should diagnose", ".")
+  .option("--force", "overwrite existing files")
+  .option("--dry-run", "show what would be written")
+  .action(async (dir: string, opts: { platform?: string; artifact: string; force?: boolean; dryRun?: boolean }) => {
+    const result = await runInit(path.resolve(dir), {
+      platform: opts.platform ? parsePlatform(opts.platform) : undefined,
+      artifactHint: opts.artifact,
+      force: opts.force,
+      dryRun: opts.dryRun,
+    });
+    for (const f of result.written) console.log(pc.green(`${opts.dryRun ? "would write" : "wrote"} ${f}`));
+    for (const f of result.skipped) console.log(pc.yellow(`skipped ${f} (exists; use --force)`));
+    if (!opts.dryRun && result.written.length) {
+      console.log(pc.gray("\nNext: edit are.config.json, then run `are diagnose <artifact>`."));
+    }
+  });
 
 program
   .command("monitor")
@@ -369,6 +484,9 @@ program
   );
 
 program.parseAsync(process.argv).catch((err) => {
+  const known = err instanceof TargetError || err instanceof ConfigError || err instanceof PluginError;
   console.error(pc.red(err instanceof Error ? err.message : String(err)));
-  process.exitCode = 1;
+  if (!known && process.env.ARE_DEBUG && err instanceof Error) console.error(err.stack);
+  // Exit codes: 1 = CI gate failed, 2 = usage/config/tool error.
+  process.exitCode = 2;
 });

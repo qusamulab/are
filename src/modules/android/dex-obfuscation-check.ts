@@ -1,6 +1,8 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { emitFiles, guardTarget, walkSource } from "../../core/scan.js";
+import { detectKind, openZip } from "../../core/artifact.js";
+import { apkClassDescriptors, measureObfuscation } from "../../core/apk.js";
 import { tool } from "../../core/toolbelt.js";
 import type {
   DefenseModule,
@@ -55,6 +57,67 @@ jobs:
 const MINIFY_ENABLED = /\b(?:is)?minifyenabled\s*=?\s*true\b/;
 const MINIFY_DISABLED = /\b(?:is)?minifyenabled\s*=?\s*false\b/;
 
+/** Thresholds for measured R8 coverage of in-scope (app) classes. */
+const GOOD_COVERAGE = 0.7;
+const POOR_COVERAGE = 0.3;
+
+async function diagnoseApk(id: string, apkPath: string): Promise<Finding[]> {
+  const zip = await openZip(apkPath);
+  const descriptors = await apkClassDescriptors(zip);
+  const m = measureObfuscation(descriptors);
+  if (m.inScope < 5) {
+    return [
+      {
+        id: `${id}.insufficient-classes`,
+        title: "Too few app classes to measure obfuscation",
+        platform: "android",
+        severity: "info",
+        description: `Found ${m.total} class(es) in the DEX files, ${m.inScope} in scope. Nothing meaningful to measure (or the code is packed/encrypted).`,
+        threats: THREATS,
+      },
+    ];
+  }
+  const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
+  const worst = m.byPackage
+    .filter((p) => p.classes >= 3)
+    .slice(0, 8)
+    .map((p) => `${p.pkg}: ${p.obfuscated}/${p.classes} (${pct(p.obfuscated / p.classes)})`);
+  const evidence = [`coverage ${pct(m.coverage)} (${m.obfuscated}/${m.inScope} in-scope classes, ${m.total} total)`, ...worst];
+
+  if (m.coverage >= GOOD_COVERAGE) {
+    return [
+      {
+        id: `${id}.measured-ok`,
+        title: `R8/ProGuard renamed ${pct(m.coverage)} of app classes`,
+        platform: "android",
+        severity: "info",
+        description:
+          "Most in-scope classes carry obfuscated names. Check the least-covered packages below — broad -keep rules often leave whole packages readable.",
+        threats: THREATS,
+        evidence,
+      },
+    ];
+  }
+  const poor = m.coverage < POOR_COVERAGE;
+  return [
+    {
+      id: `${id}.${poor ? "measured-unobfuscated" : "measured-partial"}`,
+      title: poor
+        ? `Only ${pct(m.coverage)} of app classes are obfuscated`
+        : `Obfuscation is partial (${pct(m.coverage)} of app classes)`,
+      platform: "android",
+      severity: poor ? "high" : "medium",
+      description: poor
+        ? "Almost every app class keeps its original name, so jadx output reads like source. R8 is either off for this build or neutralised by -keep rules."
+        : "A significant share of app classes keep their original names — typically from overly broad -keep rules or library consumer rules.",
+      threats: THREATS,
+      evidence,
+      remediation:
+        "Enable minifyEnabled for release, then narrow -keep rules (keep only reflection/serialization entry points). Gate it in CI with android-obfuscheck (`are protect --module android.dex-obfuscation-check`).",
+    },
+  ];
+}
+
 export const androidDexObfuscationCheck: DefenseModule = {
   id: "android.dex-obfuscation-check",
   name: "Android DEX obfuscation check",
@@ -68,6 +131,13 @@ export const androidDexObfuscationCheck: DefenseModule = {
   },
 
   async diagnose(target: Target): Promise<Finding[]> {
+    // Built artifact: measure obfuscation directly from the DEX class names.
+    const st = await fs.stat(target.path).catch(() => null);
+    if (st?.isFile()) {
+      const kind = await detectKind(target.path, false);
+      if (kind === "apk" || kind === "zip") return diagnoseApk(this.id, target.path);
+    }
+
     const guard = await guardTarget(
       target,
       this.id,

@@ -81,11 +81,38 @@ const SKIP_DIRS = new Set([
   "DerivedData",
 ]);
 
+/**
+ * ARE's own files. They quote the very strings detectors look for ("frida",
+ * "root detection", …), so scanning them would report defenses that don't exist.
+ */
+const ARE_OWN_FILES = new Set(["are.config.json", ".areignore"]);
+const excludedPaths = new Set<string>();
+
+/**
+ * Exclude specific files (report/baseline outputs the CLI writes or reads) from
+ * every scan. Paths are resolved to absolute.
+ */
+export function excludeFromScan(...files: (string | undefined)[]): void {
+  for (const f of files) if (f) excludedPaths.add(path.resolve(f));
+}
+
+export function resetScanExclusions(): void {
+  excludedPaths.clear();
+}
+
+function isOwnFile(full: string, name: string): boolean {
+  return ARE_OWN_FILES.has(name) || name.endsWith(".sarif") || excludedPaths.has(full);
+}
+
 const DEFAULT_MAX_FILES = 8000;
 
 export interface WalkOptions {
   extensions?: Set<string>;
   maxFiles?: number;
+  /** Collect every file regardless of extension (e.g. extension-less binaries). */
+  allFiles?: boolean;
+  /** Also include files whose bare name matches (e.g. extension-less `.env`). */
+  includeName?: (name: string) => boolean;
 }
 
 /** Recursively collect source files under `dir`, honouring skip-lists and limits. */
@@ -114,7 +141,14 @@ export async function walkSource(
       const full = path.join(current, entry.name);
       if (entry.isDirectory()) {
         await recurse(full);
-      } else if (extensions.has(path.extname(entry.name).toLowerCase())) {
+      } else if (isOwnFile(full, entry.name)) {
+        continue;
+      } else if (
+        entry.isFile() &&
+        (options.allFiles ||
+          extensions.has(path.extname(entry.name).toLowerCase()) ||
+          options.includeName?.(entry.name))
+      ) {
         acc.push(full);
       }
     }
@@ -198,26 +232,44 @@ export async function scanTarget(
   indicators: string[],
   options: WalkOptions = {},
 ): Promise<TargetScan> {
+  const loaded = await loadTargetUnits(target, options);
+  if (!loaded.scannable) {
+    return { kind: loaded.kind, scannable: false, result: EMPTY_RESULT, hint: loaded.hint };
+  }
+  return { kind: loaded.kind, scannable: true, result: matchUnits(loaded.units, indicators) };
+}
+
+export interface LoadedUnits {
+  kind: ArtifactKind | "missing";
+  scannable: boolean;
+  units: ScanUnit[];
+  hint?: string;
+}
+
+/**
+ * Load the scannable text of a target: source files for a directory, or
+ * extracted strings of the relevant members for a packaged artifact.
+ */
+export async function loadTargetUnits(
+  target: Target,
+  options: WalkOptions = {},
+): Promise<LoadedUnits> {
   const stat = await fs.stat(target.path).catch(() => null);
-  if (!stat) return { kind: "missing", scannable: false, result: EMPTY_RESULT };
+  if (!stat) return { kind: "missing", scannable: false, units: [] };
 
   const kind = await detectKind(target.path, stat.isDirectory());
   if (kind === "source-dir") {
     const files = await walkSource(target.path, options);
-    const units = await readSourceUnits(target.path, files);
-    return { kind, scannable: true, result: matchUnits(units, indicators) };
+    return { kind, scannable: true, units: await readSourceUnits(target.path, files) };
   }
-  if (kind === "unknown") {
-    return { kind, scannable: false, result: EMPTY_RESULT };
-  }
+  if (kind === "unknown") return { kind, scannable: false, units: [] };
   try {
-    const units = await readArtifactUnits(target.path, kind);
-    return { kind, scannable: true, result: matchUnits(units, indicators) };
+    return { kind, scannable: true, units: await readArtifactUnits(target.path, kind) };
   } catch (err) {
     return {
       kind,
       scannable: false,
-      result: EMPTY_RESULT,
+      units: [],
       hint: err instanceof Error ? err.message : String(err),
     };
   }
