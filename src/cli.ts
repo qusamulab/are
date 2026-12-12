@@ -1,0 +1,147 @@
+#!/usr/bin/env node
+import { Command } from "commander";
+import pc from "picocolors";
+import path from "node:path";
+import { registry } from "./core/registry.js";
+import { registerBuiltins } from "./modules/index.js";
+import { buildReport, sortFindings } from "./core/report.js";
+import type { Finding, Platform, Target } from "./core/types.js";
+
+registerBuiltins();
+
+const PLATFORMS: Platform[] = ["android", "ios", "windows", "macos", "common"];
+
+function parsePlatform(value: string): Platform {
+  if ((PLATFORMS as string[]).includes(value)) return value as Platform;
+  throw new Error(`Unknown platform "${value}". Use one of: ${PLATFORMS.join(", ")}`);
+}
+
+const SEVERITY_COLOR: Record<Finding["severity"], (s: string) => string> = {
+  critical: pc.red,
+  high: pc.red,
+  medium: pc.yellow,
+  low: pc.cyan,
+  info: pc.gray,
+};
+
+function printFinding(f: Finding): void {
+  const tag = SEVERITY_COLOR[f.severity](`[${f.severity.toUpperCase()}]`);
+  console.log(`${tag} ${pc.bold(f.title)}  ${pc.gray(f.id)}`);
+  console.log(`  ${f.description}`);
+  if (f.threats.length) console.log(pc.gray(`  threats: ${f.threats.join(", ")}`));
+  if (f.evidence?.length) console.log(pc.gray(`  evidence: ${f.evidence.join(", ")}`));
+  if (f.remediation) console.log(pc.green(`  fix: ${f.remediation}`));
+  console.log();
+}
+
+const program = new Command();
+program
+  .name("are")
+  .description(
+    "ARE — Anti Reverse Engineering. Diagnose, harden, and monitor your own apps against RE tooling.",
+  )
+  .version("0.0.1");
+
+program
+  .command("list")
+  .description("List available defense modules")
+  .option("-p, --platform <platform>", "filter by platform")
+  .action((opts: { platform?: string }) => {
+    const mods = opts.platform
+      ? registry.byPlatform(parsePlatform(opts.platform))
+      : registry.all();
+    if (mods.length === 0) {
+      console.log(pc.gray("No modules registered."));
+      return;
+    }
+    for (const m of mods) {
+      console.log(`${pc.bold(m.id)}  ${pc.gray(`(${m.platform})`)}`);
+      console.log(`  ${m.description}`);
+      console.log(pc.gray(`  threats: ${m.threats.join(", ")}`));
+      console.log();
+    }
+  });
+
+program
+  .command("diagnose")
+  .description("Scan a target and report how exposed it is to RE tooling")
+  .argument("<path>", "path to the app source dir or artifact")
+  .requiredOption("-p, --platform <platform>", "target platform")
+  .option("-k, --kind <kind>", "target kind (apk, ipa, source-dir, ...)", "source-dir")
+  .option("--json", "output the report as JSON")
+  .action(async (targetPath: string, opts: { platform: string; kind: string; json?: boolean }) => {
+    const target: Target = {
+      path: path.resolve(targetPath),
+      platform: parsePlatform(opts.platform),
+      kind: opts.kind,
+    };
+    const modules = registry.applicableTo(target);
+    const findings: Finding[] = [];
+    for (const m of modules) {
+      findings.push(...(await m.diagnose(target)));
+    }
+    const report = buildReport(target, sortFindings(findings), modules.length);
+
+    if (opts.json) {
+      console.log(JSON.stringify(report, null, 2));
+      return;
+    }
+    console.log(pc.bold(`\nARE diagnosis — ${target.path}`));
+    console.log(pc.gray(`platform=${target.platform} kind=${target.kind} modules=${modules.length}\n`));
+    if (findings.length === 0) {
+      console.log(pc.gray("No applicable modules produced findings.\n"));
+    } else {
+      report.findings.forEach(printFinding);
+    }
+    console.log(
+      pc.bold(`Exposure score: ${report.exposureScore}`) +
+        pc.gray(`  (lower is better; from ${report.modulesRun} module(s))`),
+    );
+  });
+
+program
+  .command("protect")
+  .description("Emit hardening for a target using one or more modules")
+  .argument("<path>", "path to the app source dir or artifact")
+  .requiredOption("-p, --platform <platform>", "target platform")
+  .option("-k, --kind <kind>", "target kind", "source-dir")
+  .option("-m, --module <id>", "run only this module (default: all applicable with protect)")
+  .option("-o, --out <dir>", "output directory for generated hardening", ".are-out")
+  .option("--dry-run", "describe actions without writing files")
+  .action(
+    async (
+      targetPath: string,
+      opts: { platform: string; kind: string; module?: string; out: string; dryRun?: boolean },
+    ) => {
+      const target: Target = {
+        path: path.resolve(targetPath),
+        platform: parsePlatform(opts.platform),
+        kind: opts.kind,
+      };
+      let modules = registry.applicableTo(target).filter((m) => m.protect);
+      if (opts.module) {
+        modules = modules.filter((m) => m.id === opts.module);
+        if (modules.length === 0) {
+          console.error(pc.red(`No applicable protect-capable module with id "${opts.module}".`));
+          process.exitCode = 1;
+          return;
+        }
+      }
+      if (modules.length === 0) {
+        console.log(pc.gray("No protect-capable modules apply to this target."));
+        return;
+      }
+      for (const m of modules) {
+        const result = await m.protect!(target, { outDir: opts.out, dryRun: opts.dryRun });
+        console.log(`${pc.bold(result.moduleId)}: ${result.summary}`);
+        for (const w of result.written) console.log(pc.green(`  wrote ${w}`));
+        for (const s of result.manualSteps ?? []) console.log(pc.yellow(`  todo: ${s}`));
+        console.log();
+      }
+    },
+  );
+
+program.parseAsync(process.argv).catch((err) => {
+  console.error(pc.red(err instanceof Error ? err.message : String(err)));
+  process.exitCode = 1;
+});

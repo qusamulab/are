@@ -1,0 +1,33 @@
+{
+  "name": "are",
+  "version": "0.0.1",
+  "description": "ARE — Anti Reverse Engineering. A cross-platform toolkit that diagnoses, hardens, and monitors your own apps against reverse-engineering tools. The defensive counterpart to REA.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "are": "./dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsx src/cli.ts",
+    "start": "node dist/cli.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "commander": "^12.1.0",
+    "picocolors": "^1.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
+  }
+}
