@@ -1,4 +1,5 @@
-import type { Platform } from "./types.js";
+import { createHmac, timingSafeEqual } from "node:crypto";
+import type { Platform, Severity } from "./types.js";
 
 /**
  * Monitor — the third ARE pillar (diagnose / protect / **monitor**).
@@ -175,4 +176,163 @@ export function formatSummary(summary: MonitorSummary): string[] {
   section("by module", summary.byModule);
   section("top indicators", summary.byIndicator, 15);
   return lines;
+}
+
+// ---------------------------------------------------------------------------
+// v0.6 — monitor depth: auth, signed events, severity, anomalies, forwarding,
+// dashboard. All pure/injectable so they test without sockets.
+// ---------------------------------------------------------------------------
+
+export interface AuthOptions {
+  /** Shared bearer token (`Authorization: Bearer <token>`). */
+  token?: string;
+  /** HMAC secret; requires `X-ARE-Signature: sha256=<hex of HMAC(body)>`. */
+  secret?: string;
+}
+
+function safeEqual(a: string, b: string): boolean {
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+}
+
+/** Compute the signature header value a client must send for `body`. */
+export function signBody(body: string, secret: string): string {
+  return "sha256=" + createHmac("sha256", secret).update(body).digest("hex");
+}
+
+/**
+ * Check a request. Every configured mechanism must pass (token AND signature);
+ * with neither configured the ingest is open (loopback-only by default).
+ */
+export function authorize(
+  headers: Record<string, string | string[] | undefined>,
+  body: string,
+  opts: AuthOptions,
+): { ok: true } | { ok: false; reason: string } {
+  const h = (k: string) => {
+    const v = headers[k];
+    return Array.isArray(v) ? v[0] : v;
+  };
+  if (opts.token) {
+    const m = /^Bearer\s+(.+)$/i.exec(h("authorization") ?? "");
+    if (!m || !safeEqual(m[1], opts.token)) return { ok: false, reason: "invalid token" };
+  }
+  if (opts.secret) {
+    const sig = h("x-are-signature");
+    if (!sig || !safeEqual(sig, signBody(body, opts.secret))) {
+      return { ok: false, reason: "invalid signature" };
+    }
+  }
+  return { ok: true };
+}
+
+const SEV_ORDER: Severity[] = ["info", "low", "medium", "high", "critical"];
+
+/** Severity of a single event: by what fired, raised a level for multi-signal hits. */
+export function eventSeverity(e: ThreatEvent): Severity {
+  const id = `${e.module} ${e.indicators.join(" ")}`.toLowerCase();
+  let level = 1; // low
+  if (/root|jailbreak|emulator|simulator|automation|webdriver/.test(id)) level = 2;
+  if (/frida|hook|xposed|substrate|debugger|inject|repackag|tamper|signature|integrity/.test(id)) level = 3;
+  if (e.indicators.length >= 3) level += 1;
+  return SEV_ORDER[Math.min(level, 4)];
+}
+
+export interface Anomaly {
+  kind: "device-burst" | "app-spike";
+  key: string;
+  count: number;
+  windowStart: string;
+}
+
+export interface AnomalyOptions {
+  windowMs?: number;
+  deviceThreshold?: number;
+  appThreshold?: number;
+}
+
+/** Surface devices/apps whose event count in any sliding window exceeds a threshold. */
+export function findAnomalies(events: ThreatEvent[], opts: AnomalyOptions = {}): Anomaly[] {
+  const windowMs = opts.windowMs ?? 5 * 60_000;
+  const deviceT = opts.deviceThreshold ?? 10;
+  const appT = opts.appThreshold ?? 50;
+  const out: Anomaly[] = [];
+  const scan = (kind: Anomaly["kind"], keyOf: (e: ThreatEvent) => string | undefined, limit: number) => {
+    const groups = new Map<string, number[]>();
+    for (const e of events) {
+      const k = keyOf(e);
+      if (k) (groups.get(k) ?? groups.set(k, []).get(k)!).push(Date.parse(e.ts));
+    }
+    for (const [key, times] of groups) {
+      times.sort((a, b) => a - b);
+      let lo = 0;
+      let best = 0;
+      let bestStart = 0;
+      for (let hi = 0; hi < times.length; hi++) {
+        while (times[hi] - times[lo] > windowMs) lo++;
+        if (hi - lo + 1 > best) {
+          best = hi - lo + 1;
+          bestStart = times[lo];
+        }
+      }
+      if (best > limit) out.push({ kind, key, count: best, windowStart: new Date(bestStart).toISOString() });
+    }
+  };
+  scan("device-burst", (e) => e.deviceId, deviceT);
+  scan("app-spike", (e) => e.app, appT);
+  return out.sort((a, b) => b.count - a.count);
+}
+
+export type FetchLike = (
+  url: string,
+  init: { method: string; headers: Record<string, string>; body: string },
+) => Promise<{ ok: boolean; status: number }>;
+
+/** Forward an event to a webhook (e.g. a Kohaku ingest), signed when a secret is set. */
+export async function forwardEvent(
+  url: string,
+  event: ThreatEvent,
+  opts: { secret?: string; token?: string; fetchFn?: FetchLike } = {},
+): Promise<void> {
+  const body = JSON.stringify({ ...event, severity: eventSeverity(event) });
+  const headers: Record<string, string> = { "content-type": "application/json" };
+  if (opts.token) headers.authorization = `Bearer ${opts.token}`;
+  if (opts.secret) headers["x-are-signature"] = signBody(body, opts.secret);
+  const f = opts.fetchFn ?? ((u, i) => fetch(u, i));
+  const res = await f(url, { method: "POST", headers, body });
+  if (!res.ok) throw new Error(`forward failed: HTTP ${res.status}`);
+}
+
+function esc(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}
+
+/** Minimal self-contained dashboard (no scripts, auto-refresh via meta). */
+export function dashboardHtml(events: ThreatEvent[]): string {
+  const s = summarize(events);
+  const rows = (m: Record<string, number>) =>
+    Object.entries(m)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 15)
+      .map(([k, n]) => `<tr><td>${esc(k)}</td><td>${n}</td></tr>`)
+      .join("");
+  const recent = events
+    .slice(-25)
+    .reverse()
+    .map(
+      (e) =>
+        `<tr><td>${esc(e.ts)}</td><td>${eventSeverity(e)}</td><td>${esc(e.app)}</td><td>${esc(e.module)}</td><td>${esc(e.indicators.join(", "))}</td></tr>`,
+    )
+    .join("");
+  const an = findAnomalies(events)
+    .map((a) => `<li>${a.kind}: ${esc(a.key)} — ${a.count} events from ${esc(a.windowStart)}</li>`)
+    .join("");
+  return `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="10"><title>ARE monitor</title>
+<style>body{font:14px system-ui;margin:2rem;max-width:960px}td,th{padding:2px 10px;text-align:left}</style>
+<h1>ARE monitor</h1><p>${s.total} events · ${s.distinctDevices} devices</p>
+${an ? `<h2>Anomalies</h2><ul>${an}</ul>` : ""}
+<h2>Top indicators</h2><table>${rows(s.byIndicator)}</table>
+<h2>By app</h2><table>${rows(s.byApp)}</table>
+<h2>Recent</h2><table>${recent}</table>`;
 }

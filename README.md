@@ -122,7 +122,9 @@ are protect ./path/to/app --platform android --module common.kagura-obfuscation 
 
 # Monitor: collect the runtime detection events the emitted checks report
 are monitor --port 7879                 # ingest POSTed events, Ctrl-C for a summary
-are monitor --report .are-out/events.jsonl   # aggregate a saved capture, offline
+are monitor --report .are-out/events.jsonl   # aggregate a saved capture, offline (flags anomalies)
+are monitor --token "$T" --secret "$S" --forward https://kohaku.example/ingest   # authed, signed, forwarded; dashboard at /dashboard
+# Non-loopback binds require --token or --secret. Clients sign: X-ARE-Signature: sha256=HMAC(body)
 ```
 
 The checks ARE emits all end by reporting hits to your server for the real

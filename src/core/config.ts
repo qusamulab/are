@@ -30,7 +30,7 @@ export interface AreConfig {
   /** Paths (relative to the config file) of extra module files to load. */
   plugins?: string[];
   /** `are monitor` defaults. */
-  monitor?: { token?: string; forward?: string; port?: number };
+  monitor?: { token?: string; secret?: string; forward?: string; port?: number };
 }
 
 export class ConfigError extends Error {}
@@ -81,9 +81,10 @@ export function validateConfig(raw: unknown, source = CONFIG_FILE): AreConfig {
     const m = o.monitor as Record<string, unknown>;
     if (typeof m !== "object" || m === null) throw new ConfigError(`${source}: "monitor" must be an object`);
     if (m.token !== undefined && typeof m.token !== "string") throw new ConfigError(`${source}: "monitor.token" must be a string`);
+    if (m.secret !== undefined && typeof m.secret !== "string") throw new ConfigError(`${source}: "monitor.secret" must be a string`);
     if (m.forward !== undefined && typeof m.forward !== "string") throw new ConfigError(`${source}: "monitor.forward" must be a string`);
     if (m.port !== undefined && typeof m.port !== "number") throw new ConfigError(`${source}: "monitor.port" must be a number`);
-    cfg.monitor = { token: m.token as string | undefined, forward: m.forward as string | undefined, port: m.port as number | undefined };
+    cfg.monitor = { token: m.token as string | undefined, secret: m.secret as string | undefined, forward: m.forward as string | undefined, port: m.port as number | undefined };
   }
   return cfg;
 }

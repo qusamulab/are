@@ -82,9 +82,9 @@ authoritative rather than heuristic.
 
 ## v0.6 — Monitor depth 📡
 
-- [ ] Ingest auth token; signed events.
-- [ ] Forward events to a real backend (Kohaku) via webhook.
-- [ ] Per-event severity scoring, rate/anomaly surfacing, minimal dashboard.
+- [x] Ingest auth token; signed events.
+- [x] Forward events to a real backend (Kohaku) via webhook.
+- [x] Per-event severity scoring, rate/anomaly surfacing, minimal dashboard.
 
 ## v1.0 — Hardening & polish 🏁
 
