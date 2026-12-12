@@ -25,7 +25,7 @@ src/
                # the source-scan/presence-module factory, and the toolbelt
   modules/     # defense modules (one class of RE tooling each)
     android/ ios/ macos/ windows/ web/ common/
-  cli.ts       # are diagnose | protect | list | tools
+  cli.ts       # are diagnose | protect | monitor | list | tools
 ```
 
 Each module implements a common `DefenseModule` interface (`diagnose`, optional
@@ -76,6 +76,10 @@ the modules each one remedies** — so a finding recommends a concrete fix and
 | [SwiftShield](https://github.com/rockbruno/swiftshield) | protect | Swift/Obj-C name obfuscator — shrinks class-dump / symbol exposure. |
 | [ConfuserEx](https://github.com/mkaring/ConfuserEx) | protect | .NET obfuscator (renaming, control-flow, string enc, anti-tamper). |
 | [javascript-obfuscator](https://github.com/javascript-obfuscator/javascript-obfuscator) | protect | JS string-array + control-flow flattening beyond plain terser minification. |
+| [Hikari (OLLVM)](https://github.com/HikariObfuscator/Hikari) | protect | Open-source Obfuscator-LLVM derivative for native targets. |
+| [DexGuard / iXGuard](https://www.guardsquare.com/) (GuardSquare) | protect | **Commercial** mobile obfuscation + RASP for Android/iOS. |
+| [Jscrambler](https://jscrambler.com/) | protect | **Commercial** polymorphic JS protection + self-defending/RASP. |
+| [Dotfuscator](https://www.preemptive.com/products/dotfuscator/) | protect | **Commercial** .NET obfuscation + tamper/debug detection. |
 
 **platform attestation (server-verified)**
 
@@ -105,6 +109,22 @@ are diagnose ./path/to/webapp/dist --platform web --json
 are protect ./path/to/app --platform android              # all applicable modules
 are protect ./path/to/app --platform android --module android.frida-detection
 are protect ./path/to/app --platform android --module common.kagura-obfuscation --dry-run
+
+# Monitor: collect the runtime detection events the emitted checks report
+are monitor --port 7879                 # ingest POSTed events, Ctrl-C for a summary
+are monitor --report .are-out/events.jsonl   # aggregate a saved capture, offline
+```
+
+The checks ARE emits all end by reporting hits to your server for the real
+trust decision. `are monitor` is a zero-dependency reference ingest for exactly
+those reports — POST JSON events to it and it aggregates by app / module /
+indicator. In production, forward the same events to a real backend (e.g.
+Kohaku; see `are tools`). Event shape:
+
+```json
+{ "app": "com.example", "platform": "android",
+  "module": "android.frida-detection", "indicators": ["frida-in-maps"],
+  "deviceId": "opaque-id", "ts": "2026-01-01T00:00:00Z" }
 ```
 
 During development you can skip the build step with `npm run dev -- <args>`
@@ -116,11 +136,16 @@ During development you can skip the build step with `npm run dev -- <args>`
 
 ## Status
 
-Implemented: core engine, scored diagnosis reports, the shared source-scan /
-`presenceModule` factory, the external-tool toolbelt, and **21 modules across
-Android, iOS, macOS, Windows, web and common** — each with `diagnose` and, where
-it applies, `protect`. Direct packaged-artifact inspection (APK/IPA/PE/Mach-O
-decompilation) is the next step; today the modules scan source/build trees.
+Implemented: all three pillars — **diagnose**, **protect** and **monitor** — plus
+the core engine, scored diagnosis reports, the shared source-scan /
+`presenceModule` factory, and a module-linked external-tool toolbelt (qusamulab,
+third-party free/commercial, and platform attestation). **21 modules across
+Android, iOS, macOS, Windows, web and common**, each with `diagnose` and, where
+it applies, `protect`; `are monitor` ingests and aggregates the runtime events
+those checks report.
+
+Next: direct packaged-artifact inspection (APK/IPA/PE/Mach-O decompilation) —
+today the modules scan source/build trees — and SARIF/HTML report export.
 
 ## License
 

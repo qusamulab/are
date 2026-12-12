@@ -216,6 +216,65 @@ export const TOOLBELT: ExternalTool[] = [
     counters: ["js-beautify", "DevTools", "static reading"],
     modules: ["web.js-obfuscation-check"],
   },
+  {
+    key: "hikari",
+    name: "Hikari (OLLVM)",
+    repo: "https://github.com/HikariObfuscator/Hikari",
+    summary:
+      "Open-source Obfuscator-LLVM derivative (string/constant encryption, CFG flattening, bogus control flow, indirect branching). A free LLVM-based alternative for native targets.",
+    stage: "protect",
+    vendor: "third-party",
+    free: true,
+    platforms: ["ios", "macos", "android", "windows"],
+    counters: ["Ghidra", "IDA", "Hopper", "strings", "static analysis"],
+    modules: ["common.kagura-obfuscation", "macos.symbol-exposure"],
+  },
+  {
+    key: "guardsquare",
+    name: "DexGuard / iXGuard (GuardSquare)",
+    repo: "https://www.guardsquare.com/",
+    summary:
+      "Commercial mobile hardening: name/string/control-flow obfuscation, encryption, and RASP (root/jailbreak, hook, debugger, repackage) for Android (DexGuard) and iOS (iXGuard).",
+    stage: "protect",
+    vendor: "third-party",
+    free: false,
+    platforms: ["android", "ios"],
+    counters: ["jadx", "class-dump", "Frida", "root", "jailbreak", "repackage"],
+    modules: [
+      "android.dex-obfuscation-check",
+      "android.frida-detection",
+      "android.root-detection",
+      "android.repackage-detection",
+      "ios.class-dump-exposure",
+      "ios.jailbreak-detection",
+    ],
+  },
+  {
+    key: "jscrambler",
+    name: "Jscrambler",
+    repo: "https://jscrambler.com/",
+    summary:
+      "Commercial JS protection: polymorphic obfuscation, code locks, self-defending/anti-tamper and runtime (RASP) checks for web and hybrid apps.",
+    stage: "protect",
+    vendor: "third-party",
+    free: false,
+    platforms: ["web"],
+    counters: ["js-beautify", "DevTools", "debugger", "static reading"],
+    modules: ["web.js-obfuscation-check", "web.devtools-detection"],
+  },
+  {
+    key: "dotfuscator",
+    name: "Dotfuscator (PreEmptive)",
+    repo: "https://www.preemptive.com/products/dotfuscator/",
+    summary:
+      "Commercial .NET obfuscator: renaming, control-flow + string encryption, tamper/debug detection and anti-tamper checks for managed assemblies.",
+    stage: "protect",
+    vendor: "third-party",
+    free: false,
+    platforms: ["windows"],
+    counters: ["dnSpy", "ILSpy", "dotPeek", "CIL decompilation"],
+    modules: ["windows.dotnet-obfuscation-check"],
+  },
 
   // ── first-party platform attestation (server-verified trust) ──────────────
   {

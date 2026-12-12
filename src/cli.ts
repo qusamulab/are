@@ -2,6 +2,17 @@
 import { Command } from "commander";
 import pc from "picocolors";
 import path from "node:path";
+import { createServer } from "node:http";
+import { appendFile, mkdir, readFile } from "node:fs/promises";
+import {
+  parseEvent,
+  parseJsonl,
+  summarize,
+  formatSummary,
+  toJsonl,
+  EventValidationError,
+  type ThreatEvent,
+} from "./core/monitor.js";
 import { registry } from "./core/registry.js";
 import { registerBuiltins } from "./modules/index.js";
 import { buildReport, sortFindings } from "./core/report.js";
@@ -208,6 +219,106 @@ program
         for (const s of result.manualSteps ?? []) console.log(pc.yellow(`  todo: ${s}`));
         console.log();
       }
+    },
+  );
+
+program
+  .command("monitor")
+  .description(
+    "Collect & aggregate runtime detection events reported by instrumented apps",
+  )
+  .option("-P, --port <n>", "ingest port for POSTed events", "7879")
+  .option("-H, --host <host>", "bind address", "127.0.0.1")
+  .option("-o, --out <file>", "append received events as JSON Lines", ".are-out/events.jsonl")
+  .option("--report <file>", "print an aggregated report from a saved JSONL file and exit")
+  .action(
+    async (opts: { port: string; host: string; out: string; report?: string }) => {
+      // Offline report mode: summarise a previously captured file.
+      if (opts.report) {
+        const text = await readFile(path.resolve(opts.report), "utf8");
+        const events = parseJsonl(text);
+        console.log(pc.bold(`\nARE monitor report — ${opts.report}\n`));
+        for (const line of formatSummary(summarize(events))) console.log(line);
+        console.log();
+        return;
+      }
+
+      const port = Number(opts.port);
+      if (!Number.isInteger(port) || port <= 0 || port > 65535) {
+        console.error(pc.red(`Invalid port "${opts.port}".`));
+        process.exitCode = 1;
+        return;
+      }
+      const outPath = path.resolve(opts.out);
+      await mkdir(path.dirname(outPath), { recursive: true });
+
+      const events: ThreatEvent[] = [];
+
+      const server = createServer((req, res) => {
+        if (req.method === "GET") {
+          res.writeHead(200, { "content-type": "text/plain" });
+          res.end(
+            `ARE monitor\nPOST runtime detection events here as JSON:\n` +
+              `{ "app": "com.example", "platform": "android", "module": "android.frida-detection", "indicators": ["frida-in-maps"], "deviceId": "opaque", "ts": "ISO-8601" }\n` +
+              `received so far: ${events.length}\n`,
+          );
+          return;
+        }
+        if (req.method !== "POST") {
+          res.writeHead(405).end("method not allowed");
+          return;
+        }
+        let body = "";
+        let tooBig = false;
+        req.on("data", (chunk) => {
+          body += chunk;
+          if (body.length > 1_000_000) {
+            tooBig = true;
+            res.writeHead(413).end('{"error":"payload too large"}');
+            req.destroy();
+          }
+        });
+        req.on("end", async () => {
+          if (tooBig) return;
+          try {
+            const event = parseEvent(JSON.parse(body));
+            events.push(event);
+            await appendFile(outPath, toJsonl(event) + "\n", "utf8");
+            const color = SEVERITY_COLOR.high;
+            console.log(
+              `${color(`[${event.platform}]`)} ${pc.bold(event.app)} ${pc.gray(event.module)} ← ${event.indicators.join(", ")}` +
+                (event.deviceId ? pc.gray(`  (${event.deviceId})`) : ""),
+            );
+            res.writeHead(202, { "content-type": "application/json" }).end('{"ok":true}');
+          } catch (err) {
+            const msg = err instanceof EventValidationError ? err.message : "invalid JSON";
+            res.writeHead(400, { "content-type": "application/json" }).end(
+              JSON.stringify({ error: msg }),
+            );
+          }
+        });
+      });
+
+      const shutdown = () => {
+        console.log(pc.bold(`\n\nARE monitor summary (${events.length} event(s)):\n`));
+        for (const line of formatSummary(summarize(events))) console.log(line);
+        console.log(pc.gray(`\nsaved to ${outPath}`));
+        server.close(() => process.exit(0));
+      };
+      process.on("SIGINT", shutdown);
+      process.on("SIGTERM", shutdown);
+
+      server.listen(port, opts.host, () => {
+        console.log(
+          pc.bold(`ARE monitor listening on http://${opts.host}:${port}`) +
+            pc.gray(`  (Ctrl-C for summary; appending to ${outPath})`),
+        );
+        console.log(
+          pc.gray(
+            "Point your app's detection callbacks here, or forward events to a real backend (see `are tools`, e.g. Kohaku).\n",
+          ),
+        );
+      });
     },
   );
 
