@@ -33,6 +33,8 @@ import { evaluateGate, parseBaseline } from "./core/gate.js";
 import { loadPlugins, PluginError } from "./core/plugins.js";
 import { excludeFromScan } from "./core/scan.js";
 import { runInit } from "./core/init.js";
+import { gapModuleIds, parseDiagnosisReport, renderWiringGuide, DiagnosisFileError } from "./core/wiring.js";
+import type { ProtectResult } from "./core/types.js";
 import { TOOLBELT, toolsFor, toolsForModule } from "./core/toolbelt.js";
 import type { ExternalTool } from "./core/toolbelt.js";
 import type { Finding, Platform, Target } from "./core/types.js";
@@ -314,6 +316,7 @@ program
   .option("-c, --config <file>", "path to are.config.json")
   .option("-m, --module <id>", "run only this module (default: all applicable with protect)")
   .option("--only-missing", "emit only for modules whose diagnosis found a gap")
+  .option("--from-diagnosis <file>", "emit only for modules with gaps in a saved `are diagnose --json` report (no re-scan)")
   .option("-o, --out <dir>", "output directory for generated hardening", ".are-out")
   .option("--dry-run", "describe actions without writing files")
   .action(
@@ -325,6 +328,7 @@ program
         config?: string;
         module?: string;
         onlyMissing?: boolean;
+        fromDiagnosis?: string;
         out: string;
         dryRun?: boolean;
       },
@@ -352,16 +356,31 @@ program
         modules = modules.filter((m) => gapModules.has(m.id));
         console.log(pc.gray(`--only-missing: ${modules.length} module(s) have gaps to fix.\n`));
       }
+      if (opts.fromDiagnosis) {
+        const text = await readFile(path.resolve(opts.fromDiagnosis), "utf8");
+        const gaps = gapModuleIds(parseDiagnosisReport(text));
+        modules = modules.filter((m) => gaps.has(m.id));
+        console.log(pc.gray(`--from-diagnosis: ${modules.length} module(s) have gaps to fix.\n`));
+      }
       if (modules.length === 0) {
         console.log(pc.gray("No protect-capable modules apply to this target."));
         return;
       }
+      const results: ProtectResult[] = [];
       for (const m of modules) {
         const result = await m.protect!(target, { outDir: opts.out, dryRun: opts.dryRun });
+        results.push(result);
         console.log(`${pc.bold(result.moduleId)}: ${result.summary}`);
         for (const w of result.written) console.log(pc.green(`  wrote ${w}`));
         for (const step of result.manualSteps ?? []) console.log(pc.yellow(`  todo: ${step}`));
         console.log();
+      }
+      if (!opts.dryRun) {
+        const names = Object.fromEntries(modules.map((m) => [m.id, m.name]));
+        const guide = path.resolve(opts.out, "WIRING.md");
+        await mkdir(path.dirname(guide), { recursive: true });
+        await writeFile(guide, renderWiringGuide(target, results, names), "utf8");
+        console.log(pc.bold(`Wiring guide: ${guide}`));
       }
     },
   );
@@ -529,7 +548,7 @@ program
   );
 
 program.parseAsync(process.argv).catch((err) => {
-  const known = err instanceof TargetError || err instanceof ConfigError || err instanceof PluginError;
+  const known = err instanceof DiagnosisFileError || err instanceof TargetError || err instanceof ConfigError || err instanceof PluginError;
   console.error(pc.red(err instanceof Error ? err.message : String(err)));
   if (!known && process.env.ARE_DEBUG && err instanceof Error) console.error(err.stack);
   // Exit codes: 1 = CI gate failed, 2 = usage/config/tool error.

@@ -76,9 +76,9 @@ authoritative rather than heuristic.
 
 ## v0.5 — Protect depth 🛡️
 
-- [ ] `are protect --from-diagnosis` — emit only what the diagnosis found missing.
-- [ ] Attestation server-verification stubs (Play Integrity / App Attest).
-- [ ] Combined wiring guide + an index of everything emitted.
+- [x] `are protect --from-diagnosis` — emit only what the diagnosis found missing.
+- [x] Attestation server-verification stubs (Play Integrity / App Attest).
+- [x] Combined wiring guide + an index of everything emitted.
 
 ## v0.6 — Monitor depth 📡
 

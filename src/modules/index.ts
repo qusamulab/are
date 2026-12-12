@@ -30,6 +30,8 @@ import { commonValueEncryption } from "./common/value-encryption.js";
 import { kaguraObfuscation } from "./common/kagura-obfuscation.js";
 import { commonBinaryHardening } from "./common/binary-hardening.js";
 import { androidSslPinning } from "./android/ssl-pinning.js";
+import { androidPlayIntegrity } from "./android/play-integrity.js";
+import { iosAppAttest } from "./ios/app-attest.js";
 import { androidEmulatorDetection } from "./android/emulator-detection.js";
 import { iosSslPinning } from "./ios/ssl-pinning.js";
 import { iosKeychainExposure } from "./ios/keychain-exposure.js";
@@ -58,6 +60,8 @@ export function registerBuiltins(): void {
   registry.register(androidSigningScheme);
   registry.register(androidSslPinning);
   registry.register(androidEmulatorDetection);
+  registry.register(androidPlayIntegrity);
+  registry.register(iosAppAttest);
 
   // iOS — countering lldb / class-dump / jailbreak-based tooling.
   registry.register(iosJailbreakDetection);
