@@ -1,7 +1,6 @@
 import type { Command } from "commander";
 import pc from "picocolors";
 import path from "node:path";
-import { diagnose } from "../../core/engine.js";
 import { runInit } from "../../ci/init.js";
 import { parsePlatform } from "../shared.js";
 

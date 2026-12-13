@@ -1,6 +1,5 @@
 import type { Command } from "commander";
 import pc from "picocolors";
-import path from "node:path";
 import { serveStdio } from "../../mcp/server.js";
 
 export function registerMcp(program: Command): void {

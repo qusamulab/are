@@ -1,4 +1,4 @@
-import { emitFiles, loadTargetUnits, SOURCE_EXTENSIONS } from "../../core/scan.js";
+import { emitFiles, loadTargetUnits, SOURCE_EXTENSIONS } from "../../engine/scan.js";
 import type {
   DefenseModule,
   Finding,

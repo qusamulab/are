@@ -1,5 +1,5 @@
 import { runtimeModule, readCapped, isNativeBinary, isBinaryCandidate, type FindingInput } from "../kit.js";
-import { findMembers } from "../../core/members.js";
+import { findMembers } from "../../engine/members.js";
 
 /**
  * Common — packaged Python applications.

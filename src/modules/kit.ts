@@ -1,5 +1,5 @@
-import { listMembers, type MemberListing } from "../core/members.js";
-import { emitFiles } from "../core/scan.js";
+import { listMembers, type MemberListing } from "../engine/members.js";
+import { emitFiles } from "../engine/scan.js";
 import type { DefenseModule, Finding, Platform, ProtectOptions, ProtectResult, Target } from "../core/types.js";
 
 /**

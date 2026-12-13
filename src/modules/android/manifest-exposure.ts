@@ -3,7 +3,7 @@ import path from "node:path";
 import { detectKind, openZip } from "../../formats/artifact.js";
 import { parseAndroidXml } from "../../formats/axml.js";
 import { analyzeManifest, exposedComponents, type ManifestFacts } from "../../formats/manifest.js";
-import { emitFiles, walkSource } from "../../core/scan.js";
+import { emitFiles, walkSource } from "../../engine/scan.js";
 import type {
   DefenseModule,
   Finding,

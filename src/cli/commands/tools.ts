@@ -1,6 +1,5 @@
 import type { Command } from "commander";
 import pc from "picocolors";
-import { diagnose } from "../../core/engine.js";
 import { TOOLBELT, toolsFor } from "../../toolbelt/index.js";
 import type { ExternalTool } from "../../toolbelt/index.js";
 import { parsePlatform } from "../shared.js";

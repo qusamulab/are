@@ -8,7 +8,7 @@ import {
   presenceModule,
   emitFiles,
 } from "./scan.js";
-import type { Target } from "./types.js";
+import type { Target } from "../core/types.js";
 
 async function tmpDir(): Promise<string> {
   return fs.mkdtemp(path.join(os.tmpdir(), "are-scan-"));

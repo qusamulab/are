@@ -1,11 +1,11 @@
 import type { Command } from "commander";
 import pc from "picocolors";
 import path from "node:path";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { registry } from "../../core/registry.js";
-import { diagnose, resolveTarget, selectModules } from "../../core/engine.js";
-import { gapModuleIds, parseDiagnosisReport, renderWiringGuide } from "../../protect/wiring.js";
-import type { ProtectResult } from "../../core/types.js";
+import { diagnose, resolveTarget, selectModules } from "../../engine/engine.js";
+import { gapModuleIds, parseDiagnosisReport } from "../../protect/wiring.js";
+import { selectProtectModules, runProtect, ProtectSelectionError } from "../../protect/plan.js";
 import { parsePlatform, setup } from "../shared.js";
 
 export function registerProtect(program: Command): void {
@@ -41,49 +41,40 @@ export function registerProtect(program: Command): void {
           kind: opts.kind,
           config: loaded.config,
         });
-        let modules = selectModules(registry, target, loaded.config).filter((m) => m.protect);
-        if (opts.module) {
-          modules = modules.filter((m) => m.id === opts.module);
-          if (modules.length === 0) {
-            console.error(pc.red(`No applicable protect-capable module with id "${opts.module}".`));
-            process.exitCode = 1;
-            return;
-          }
-        }
+        let gaps: Set<string> | undefined;
         if (opts.onlyMissing) {
           const { report } = await diagnose(registry, target, { config: loaded.config, ignore: loaded.ignoreFromFile });
-          const gapModules = new Set(
-            report.findings.filter((f) => f.severity !== "info").map((f) => f.id.split(".").slice(0, 2).join(".")),
-          );
-          modules = modules.filter((m) => gapModules.has(m.id));
-          console.log(pc.gray(`--only-missing: ${modules.length} module(s) have gaps to fix.\n`));
+          gaps = gapModuleIds(report.findings);
         }
         if (opts.fromDiagnosis) {
-          const text = await readFile(path.resolve(opts.fromDiagnosis), "utf8");
-          const gaps = gapModuleIds(parseDiagnosisReport(text));
-          modules = modules.filter((m) => gaps.has(m.id));
-          console.log(pc.gray(`--from-diagnosis: ${modules.length} module(s) have gaps to fix.\n`));
+          const fromFile = gapModuleIds(parseDiagnosisReport(await readFile(path.resolve(opts.fromDiagnosis), "utf8")));
+          gaps = gaps ? new Set([...gaps].filter((id) => fromFile.has(id))) : fromFile;
         }
+        let modules;
+        try {
+          modules = selectProtectModules(selectModules(registry, target, loaded.config), { module: opts.module, gaps });
+        } catch (e) {
+          if (!(e instanceof ProtectSelectionError)) throw e;
+          console.error(pc.red(e.message));
+          process.exitCode = 1;
+          return;
+        }
+        if (gaps) console.log(pc.gray(`${modules.length} module(s) have gaps to fix.\n`));
         if (modules.length === 0) {
           console.log(pc.gray("No protect-capable modules apply to this target."));
           return;
         }
-        const results: ProtectResult[] = [];
-        for (const m of modules) {
-          const result = await m.protect!(target, { outDir: opts.out, dryRun: opts.dryRun });
-          results.push(result);
-          console.log(`${pc.bold(result.moduleId)}: ${result.summary}`);
-          for (const w of result.written) console.log(pc.green(`  wrote ${w}`));
-          for (const step of result.manualSteps ?? []) console.log(pc.yellow(`  todo: ${step}`));
-          console.log();
-        }
-        if (!opts.dryRun) {
-          const names = Object.fromEntries(modules.map((m) => [m.id, m.name]));
-          const guide = path.resolve(opts.out, "WIRING.md");
-          await mkdir(path.dirname(guide), { recursive: true });
-          await writeFile(guide, renderWiringGuide(target, results, names), "utf8");
-          console.log(pc.bold(`Wiring guide: ${guide}`));
-        }
+        const run = await runProtect(target, modules, {
+          outDir: opts.out,
+          dryRun: opts.dryRun,
+          onResult(result) {
+            console.log(`${pc.bold(result.moduleId)}: ${result.summary}`);
+            for (const w of result.written) console.log(pc.green(`  wrote ${w}`));
+            for (const step of result.manualSteps ?? []) console.log(pc.yellow(`  todo: ${step}`));
+            console.log();
+          },
+        });
+        if (run.wiringGuide) console.log(pc.bold(`Wiring guide: ${run.wiringGuide}`));
       },
     );
 }

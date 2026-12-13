@@ -1,4 +1,4 @@
-import { presenceModule } from "../../core/scan.js";
+import { presenceModule } from "../../engine/scan.js";
 import { recommend } from "../../toolbelt/index.js";
 
 /**

@@ -1,5 +1,5 @@
 import { runtimeModule, type FindingInput } from "../kit.js";
-import { findMembers, readText } from "../../core/members.js";
+import { findMembers, readText } from "../../engine/members.js";
 
 /**
  * Common — JavaScript-in-a-shell apps (React Native, Cordova, Capacitor).

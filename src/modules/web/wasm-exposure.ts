@@ -1,4 +1,4 @@
-import { findMembers, listMembers } from "../../core/members.js";
+import { findMembers, listMembers } from "../../engine/members.js";
 import { wasmDebugFacts } from "../../formats/wasm.js";
 import type { DefenseModule, Finding, Target } from "../../core/types.js";
 

@@ -1,5 +1,5 @@
 import { extractPolicies, evaluatePolicy } from "../../analysis/csp.js";
-import { loadTargetUnits } from "../../core/scan.js";
+import { loadTargetUnits } from "../../engine/scan.js";
 import type { DefenseModule, Finding, Target } from "../../core/types.js";
 
 /**

@@ -1,6 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { emitFiles, guardTarget, walkSource } from "../../core/scan.js";
+import { emitFiles, guardTarget, walkSource } from "../../engine/scan.js";
 import { detectKind, openZip } from "../../formats/artifact.js";
 import { apkClassDescriptors, measureObfuscation } from "../../formats/apk.js";
 import { tool } from "../../toolbelt/index.js";

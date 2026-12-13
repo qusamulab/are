@@ -2,7 +2,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { detectKind, loadArtifact, openZip } from "../../formats/artifact.js";
 import { binaryFacts, binaryFormat, type BinaryFacts } from "../../formats/binfacts.js";
-import { emitFiles, walkSource } from "../../core/scan.js";
+import { emitFiles, walkSource } from "../../engine/scan.js";
 import { recommend } from "../../toolbelt/index.js";
 import type {
   DefenseModule,

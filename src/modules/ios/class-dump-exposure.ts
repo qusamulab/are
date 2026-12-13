@@ -1,4 +1,4 @@
-import { guardTarget, scanSource } from "../../core/scan.js";
+import { guardTarget, scanSource } from "../../engine/scan.js";
 import type { DefenseModule, Finding, Target } from "../../core/types.js";
 
 /**

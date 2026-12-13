@@ -3,7 +3,7 @@ import { Command } from "commander";
 import pc from "picocolors";
 import { registerBuiltins } from "../modules/index.js";
 import { VERSION } from "../core/version.js";
-import { TargetError } from "../core/engine.js";
+import { TargetError } from "../engine/engine.js";
 import { ConfigError } from "../ci/config.js";
 import { PluginError } from "../ci/plugins.js";
 import { DiagnosisFileError } from "../protect/wiring.js";

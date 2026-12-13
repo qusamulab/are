@@ -11,13 +11,13 @@ import {
   parseSeverity,
   validateConfig,
 } from "./config.js";
-import { diagnose, resolveTarget, selectModules, TargetError } from "../core/engine.js";
+import { diagnose, resolveTarget, selectModules, TargetError } from "../engine/engine.js";
 import { diffReports, evaluateGate, parseBaseline, severityAtLeast } from "./gate.js";
 import { assertModule, loadPlugins, PluginError } from "./plugins.js";
 import { initFiles, runInit } from "./init.js";
 import { buildReport, toMarkdown } from "./report.js";
 import { ModuleRegistry } from "../core/registry.js";
-import { excludeFromScan, resetScanExclusions, scanSource } from "../core/scan.js";
+import { excludeFromScan, resetScanExclusions, scanSource } from "../engine/scan.js";
 import { registerBuiltins } from "../modules/index.js";
 import { registry as globalRegistry } from "../core/registry.js";
 import type { DefenseModule, Finding, Target } from "../core/types.js";

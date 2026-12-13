@@ -1,4 +1,4 @@
-import { emitFiles, guardTarget, scanSource } from "../../core/scan.js";
+import { emitFiles, guardTarget, scanSource } from "../../engine/scan.js";
 import { tool } from "../../toolbelt/index.js";
 import type {
   DefenseModule,

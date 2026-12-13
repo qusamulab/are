@@ -1,4 +1,4 @@
-import { emitFiles, scanTarget, scannedLabel } from "../../core/scan.js";
+import { emitFiles, scanTarget, scannedLabel } from "../../engine/scan.js";
 import type {
   DefenseModule,
   Finding,

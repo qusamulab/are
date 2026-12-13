@@ -14,7 +14,7 @@ import type {
   ProtectResult,
   Severity,
   Target,
-} from "./types.js";
+} from "../core/types.js";
 
 /**
  * Shared scanning + module-building helpers.

@@ -1,7 +1,6 @@
 import type { Command } from "commander";
 import pc from "picocolors";
-import path from "node:path";
-import { resolveTarget } from "../../core/engine.js";
+import { resolveTarget } from "../../engine/engine.js";
 import { envelope } from "../../core/version.js";
 import { measureRecoverability, compareMetrics, formatMetrics, runJadx } from "../../verify/verify.js";
 import { parsePlatform } from "../shared.js";

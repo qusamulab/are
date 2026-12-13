@@ -1,5 +1,5 @@
-import { findMembers, listMembers, readText } from "../../core/members.js";
-import { emitFiles } from "../../core/scan.js";
+import { findMembers, listMembers, readText } from "../../engine/members.js";
+import { emitFiles } from "../../engine/scan.js";
 import type {
   DefenseModule,
   Finding,

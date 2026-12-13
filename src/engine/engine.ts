@@ -3,8 +3,8 @@ import path from "node:path";
 import { detectKind, platformForKind } from "../formats/artifact.js";
 import { matchesAny, type AreConfig } from "../ci/config.js";
 import { buildReport, sortFindings } from "../ci/report.js";
-import type { ModuleRegistry } from "./registry.js";
-import type { DefenseModule, Finding, Platform, Report, Target } from "./types.js";
+import type { ModuleRegistry } from "../core/registry.js";
+import type { DefenseModule, Finding, Platform, Report, Target } from "../core/types.js";
 
 /**
  * Diagnosis engine: resolve a target, pick modules, run them, apply the
