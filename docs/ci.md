@@ -43,3 +43,13 @@ Findings never contain full secrets; secret evidence is redacted.
 are diagnose ./app --json > d.json
 are protect ./app --from-diagnosis d.json    # also writes .are-out/WIRING.md
 ```
+
+## Did the hardening actually work? `are verify`
+```bash
+are verify app-hardened.apk --before app-plain.apk      # exit 1 if any recoverability metric got worse
+are verify app-hardened.apk --external                  # also runs jadx if installed (skipped if not)
+```
+Measures what falls out with strings, DEX class tables and binary headers:
+readable identifiers, recoverable URLs, source-path leaks, secrets (redacted),
+shipped debug artifacts, class-name obfuscation ratio, unstripped native
+binaries and PDB leaks. These are cheap-attacker proxies, not proof of resistance.

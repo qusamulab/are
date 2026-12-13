@@ -38,6 +38,9 @@ const MAX_ENTRY_BYTES = 64 * 1024 * 1024; // skip giant members
 /** Total decompressed bytes one archive may yield, and max central-directory entries (zip-bomb guards). */
 export const MAX_ARCHIVE_INFLATED_BYTES = 1024 * 1024 * 1024;
 export const MAX_ARCHIVE_ENTRIES = 200_000;
+/** Bundled app resources where configs, JS bundles and embedded secrets live. */
+const RESOURCE_MEMBER = /^(assets|res\/raw|www|Payload\/[^/]+\.app)\/.+\.(json|js|mjs|txt|xml|plist|properties|ya?ml|env|cfg|conf|ini|html)$|(^|\/)\.env(\.|$)/i;
+const MAX_RESOURCE_BYTES = 8 * 1024 * 1024;
 const MAX_STRINGS_PER_UNIT = 2 * 1024 * 1024; // cap extracted corpus per unit
 const MIN_STRING_LEN = 4;
 
@@ -330,6 +333,7 @@ export async function openZip(targetPath: string): Promise<ZipArchive> {
 export async function readArtifactUnits(
   targetPath: string,
   kind: ArtifactKind,
+  opts: { includeResources?: boolean } = {},
 ): Promise<ScanUnit[]> {
   const buf = await loadArtifact(targetPath);
 
@@ -344,10 +348,13 @@ export async function readArtifactUnits(
   const units: ScanUnit[] = [];
   for (const entry of zip.entries) {
     if (entry.name.endsWith("/")) continue;
-    if (!want(entry.name)) continue;
-    if (entry.uncompressedSize > MAX_ENTRY_BYTES) continue;
+    const resource = opts.includeResources === true && RESOURCE_MEMBER.test(entry.name) && !want(entry.name);
+    if (!want(entry.name) && !resource) continue;
+    if (entry.uncompressedSize > (resource ? MAX_RESOURCE_BYTES : MAX_ENTRY_BYTES)) continue;
     const bytes = await zip.readEntry(entry);
     if (!bytes) continue;
+    // Bundled resources are only useful as text (configs, JS bundles, plists); skip opaque blobs.
+    if (resource && !looksTextual(bytes)) continue;
     // Binary XML / arsc / dex / so: extract strings. Text members: keep as-is.
     const isTextual = /\.(xml|plist|sf|mf|entitlements)$/i.test(entry.name);
     const text = isTextual && looksTextual(bytes) ? bytes.toString("utf8") : extractStrings(bytes);

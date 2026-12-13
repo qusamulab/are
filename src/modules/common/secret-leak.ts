@@ -118,6 +118,7 @@ export const commonSecretLeak: DefenseModule = {
   async diagnose(target: Target): Promise<Finding[]> {
     const loaded = await loadTargetUnits(target, {
       extensions: EXTENSIONS,
+      includeResources: true,
       includeName: (n) => n === ".env" || n.startsWith(".env."),
     });
     const platform = target.platform;
