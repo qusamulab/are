@@ -113,6 +113,8 @@ export interface WalkOptions {
   allFiles?: boolean;
   /** Also include files whose bare name matches (e.g. extension-less `.env`). */
   includeName?: (name: string) => boolean;
+  /** For packaged artifacts, also read text resources (assets/, res/raw, www/, app-bundle configs). */
+  includeResources?: boolean;
 }
 
 /** Recursively collect source files under `dir`, honouring skip-lists and limits. */
@@ -264,7 +266,7 @@ export async function loadTargetUnits(
   }
   if (kind === "unknown") return { kind, scannable: false, units: [] };
   try {
-    return { kind, scannable: true, units: await readArtifactUnits(target.path, kind) };
+    return { kind, scannable: true, units: await readArtifactUnits(target.path, kind, { includeResources: options.includeResources }) };
   } catch (err) {
     return {
       kind,

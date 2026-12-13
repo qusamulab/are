@@ -1,0 +1,13 @@
+name: PR title
+on:
+  pull_request:
+    types: [opened, edited, synchronize]
+jobs:
+  title:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require a non-empty, reasonably short title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          [ -n "$TITLE" ] && [ ${#TITLE} -le 100 ] || { echo "PR title must be 1-100 chars"; exit 1; }

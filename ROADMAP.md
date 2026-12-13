@@ -92,6 +92,22 @@ authoritative rather than heuristic.
 - [x] Plugin API so external/private modules register without forking.
 - [x] Docs site + end-to-end guides per platform.
 
+## Post-1.0 — shipped 🚀
+
+- [x] CI for ARE itself, CLI/MCP end-to-end tests, version from `package.json`, JSON schema (`docs/json.md`).
+- [x] `are verify` — before/after recoverability metrics; optional jadx adversary.
+- [x] Runtime coverage: Go, Rust, SQLite, React Native/Cordova/Capacitor (Hermes), packaged Python, Electron Fuses.
+- [x] `are mcp` — MCP server for coding agents (dry-run protect, root confinement).
+
+## Next 🔭
+
+- [ ] Real-artifact conformance suite (checked-in tiny real APK/IPA/PE; today fixtures are synthetic).
+- [ ] More adversaries in `verify`: Frida-based hook probe, apktool/jadx on iOS equivalents (class-dump).
+- [ ] Generated module catalog + docs check (README counts are hand-maintained).
+- [ ] `are setup` to register the MCP server with agents (today: `are mcp --print-config`).
+- [ ] App Attest x5c chain validation in the emitted server stub.
+- [ ] Modules: firmware/embedded, HarmonyOS (.hap), Godot `.pck`, pcap/capture-based pinning evidence.
+
 ---
 
 *Checked boxes move to the shipped section as they land. This file is the source
