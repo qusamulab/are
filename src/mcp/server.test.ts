@@ -84,3 +84,42 @@ describe("stdio framing", () => {
     expect(lines[1].error.code).toBe(-32700);
   });
 });
+
+describe("mcp: pinning and diff", () => {
+  it("are_pinning judges a capture; are_diagnose merges capture evidence", async () => {
+    const { makeFrames, makePcap, clientHello, serverHello, appData, ccs } = await import("../test/builders.js");
+    const d = await app();
+    const cap = makePcap(
+      makeFrames([
+        {
+          client: ["10.0.2.15", 50000],
+          server: ["203.0.113.1", 443],
+          steps: [
+            { from: "c", data: clientHello("api.example.com") },
+            { from: "s", data: Buffer.concat([serverHello({ tls13: true }), appData(800)]) },
+            { from: "c", data: Buffer.concat([ccs(), appData(53), appData(200)]) },
+          ],
+        },
+      ]),
+    );
+    await writeFile(path.join(d, "session.pcap"), cap);
+    const p = JSON.parse(text(await call("are_pinning", { capture: "session.pcap" }, { cwd: d })));
+    expect(p.hosts).toEqual([expect.objectContaining({ host: "api.example.com", outcome: "bypassed" })]);
+
+    const r = JSON.parse(text(await call("are_diagnose", { path: d, platform: "android", capture: path.join(d, "session.pcap") })));
+    expect(r.findings.map((f: any) => f.id)).toContain("android.ssl-pinning.capture-bypassed");
+  });
+
+  it("are_diff compares two saved reports", async () => {
+    const d = await app();
+    const before = JSON.parse(text(await call("are_diagnose", { path: d, platform: "android" })));
+    await writeFile(path.join(d, "RootCheck.kt"), "val su = \"/system/xbin/su\"; // root detection via RootBeer\n");
+    const after = JSON.parse(text(await call("are_diagnose", { path: d, platform: "android" })));
+    await writeFile(path.join(d, "before.json"), JSON.stringify(before));
+    await writeFile(path.join(d, "after.json"), JSON.stringify(after));
+    const c = JSON.parse(text(await call("are_diff", { before: "before.json", after: "after.json" }, { cwd: d })));
+    expect(c.resolved.map((f: any) => f.id)).toContain("android.root-detection.missing");
+    expect(c.scoreDelta).toBeLessThan(0);
+    expect((await call("are_diff", { before: "before.json", after: "nope.json" }, { cwd: d })).result.isError).toBe(true);
+  });
+});

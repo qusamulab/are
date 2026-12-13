@@ -1,6 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { emitFiles, walkSource } from "../../engine/scan.js";
+import { emitFiles, guardTarget, walkSource } from "../../engine/scan.js";
 import type {
   DefenseModule,
   Finding,
@@ -58,13 +58,8 @@ export const iosKeychainExposure: DefenseModule = {
   },
 
   async diagnose(target: Target): Promise<Finding[]> {
-    const st = await fs.stat(target.path).catch(() => null);
-    if (!st) {
-      return [{ id: `${ID}.target-missing`, title: "Target path not found", platform: "ios", severity: "info", description: `Could not read target at ${target.path}.`, threats: THREATS }];
-    }
-    if (!st.isDirectory()) {
-      return [{ id: `${ID}.needs-source`, title: "Point ARE at the source directory", platform: "ios", severity: "info", description: "Storage misuse is checked line by line in Swift/Objective-C source; a built IPA doesn't preserve that.", threats: THREATS }];
-    }
+    const guard = await guardTarget(target, ID, "ios", THREATS, "Storage misuse is checked line by line in Swift/Objective-C source; a built IPA doesn't preserve that.");
+    if (guard) return [guard];
 
     const always: Hit[] = [];
     const defaults: Hit[] = [];

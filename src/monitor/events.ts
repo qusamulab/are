@@ -1,4 +1,4 @@
-import type { Platform } from "../core/types.js";
+import { PLATFORMS, isPlatform, type Platform } from "../core/types.js";
 
 /**
  * Monitor — the third ARE pillar (diagnose / protect / **monitor**).
@@ -13,15 +13,6 @@ import type { Platform } from "../core/types.js";
  * This module holds only the pure logic (validation + aggregation); the HTTP
  * wiring lives in the CLI so it stays trivially testable.
  */
-
-const PLATFORMS = new Set<Platform>([
-  "android",
-  "ios",
-  "windows",
-  "macos",
-  "web",
-  "common",
-]);
 
 /** A single runtime detection reported by an instrumented app. */
 export interface ThreatEvent {
@@ -60,10 +51,8 @@ export function parseEvent(raw: unknown, receivedAt: Date = new Date()): ThreatE
   if (!app) throw new EventValidationError("`app` is required");
 
   const platform = o.platform;
-  if (typeof platform !== "string" || !PLATFORMS.has(platform as Platform)) {
-    throw new EventValidationError(
-      `\`platform\` must be one of: ${[...PLATFORMS].join(", ")}`,
-    );
+  if (!isPlatform(platform)) {
+    throw new EventValidationError(`\`platform\` must be one of: ${PLATFORMS.join(", ")}`);
   }
 
   const module = str(o.module);

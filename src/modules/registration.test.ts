@@ -4,21 +4,14 @@ import os from "node:os";
 import path from "node:path";
 import { ModuleRegistry } from "../core/registry.js";
 import { registerBuiltins } from "./index.js";
-import type { DefenseModule, Platform, Target } from "../core/types.js";
+import { PLATFORMS, type DefenseModule, type Platform, type Target } from "../core/types.js";
 
 // registerBuiltins() registers onto the shared singleton; importing it twice
 // must not throw. We also build a private registry view for invariants by
 // re-importing the modules through the public registry after registration.
 import { registry } from "../core/registry.js";
 
-const VALID_PLATFORMS: Platform[] = [
-  "android",
-  "ios",
-  "windows",
-  "macos",
-  "web",
-  "common",
-];
+const VALID_PLATFORMS: readonly Platform[] = PLATFORMS;
 
 async function tmpDir(): Promise<string> {
   return fs.mkdtemp(path.join(os.tmpdir(), "are-reg-"));

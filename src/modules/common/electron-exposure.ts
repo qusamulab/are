@@ -1,3 +1,4 @@
+import { findingKit } from "../../core/finding.js";
 import { parseAsar } from "../../formats/asar.js";
 import { findMembers, listMembers } from "../../engine/members.js";
 import { emitFiles } from "../../engine/scan.js";
@@ -58,7 +59,7 @@ export const commonElectronExposure: DefenseModule = {
     const platform = target.platform;
     const listing = await listMembers(target.path);
     if (!listing) {
-      return [{ id: `${ID}.target-missing`, title: "Target path not found", platform, severity: "info", description: `Could not read target at ${target.path}.`, threats: THREATS }];
+      return [findingKit(ID, platform, THREATS).targetMissing(target.path)];
     }
 
     const asars = findMembers(listing, /(^|\/)resources\/app\.asar$|(^|\/)app\.asar$/);

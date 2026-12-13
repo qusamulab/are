@@ -1,7 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { guardTarget, walkSource } from "../../engine/scan.js";
-import { detectKind, loadArtifact } from "../../formats/artifact.js";
+import { guardTarget, inspectTarget, walkSource } from "../../engine/scan.js";
+import { loadArtifact } from "../../formats/artifact.js";
 import { inspectAssembly } from "../../formats/dotnet.js";
 import type { DefenseModule, Finding, Target } from "../../core/types.js";
 
@@ -90,8 +90,8 @@ export const windowsDotnetObfuscationCheck: DefenseModule = {
   },
 
   async diagnose(target: Target): Promise<Finding[]> {
-    const st = await fs.stat(target.path).catch(() => null);
-    if (st?.isFile() && (await detectKind(target.path, false)) === "pe") {
+    const t = await inspectTarget(target.path);
+    if (t.exists && t.kind === "pe") {
       return diagnoseAssembly(this.id, target.path);
     }
 

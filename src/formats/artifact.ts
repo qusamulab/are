@@ -1,30 +1,56 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import zlib from "node:zlib";
-import { promisify } from "node:util";
 import type { Platform } from "../core/types.js";
+import { decodeFirmware } from "./firmware.js";
+import { isHexFirmwareText, isPacketCapture, sniffFirmwareHeader, sniffNative } from "./magic.js";
+import { extractStrings, looksTextual } from "./strings.js";
+import { loadArtifact, openZipBuffer, MAX_ENTRY_BYTES } from "./zip.js";
 
 /**
- * Artifact reader — lets ARE inspect *packaged* artifacts (APK/AAB/IPA, PE,
- * Mach-O, ELF) without a source tree, mirroring how REA points its engines at
- * an unknown binary. We deliberately avoid heavy decompilation: for defensive
- * triage, extracting printable strings from the relevant members (DEX, .so,
- * executables, Info.plist, manifests) is enough to tell whether a given class
- * of client-side defense is present. It is dependency-free — a minimal ZIP
- * reader over Node's zlib plus a strings scanner.
+ * Artifact reader — lets ARE inspect *packaged* artifacts (APK/AAB/IPA/HAP, PE,
+ * Mach-O, ELF, firmware images) without a source tree, mirroring how REA points
+ * its engines at an unknown binary. We deliberately avoid heavy decompilation:
+ * for defensive triage, extracting printable strings from the relevant members
+ * (DEX, .so, .abc, executables, Info.plist, manifests) is enough to tell whether
+ * a given class of client-side defense is present.
+ *
+ * The ZIP reader and string extractor live in `zip.ts` / `strings.ts`; they
+ * are re-exported here for existing importers.
  */
 
-const inflateRaw = promisify(zlib.inflateRaw);
+export { extractStrings, looksTextual } from "./strings.js";
+export {
+  loadArtifact,
+  openZip,
+  openZipBuffer,
+  MAX_ARCHIVE_ENTRIES,
+  MAX_ARCHIVE_INFLATED_BYTES,
+  type ZipArchive,
+  type ZipEntry,
+} from "./zip.js";
 
 export type ArtifactKind =
   | "source-dir"
   | "apk" // also .aab (zip of dex/so)
   | "ipa" // zip of a .app bundle
+  | "hap" // HarmonyOS .hap/.hsp (zip of .abc/.so/module.json)
   | "zip"
   | "pe" // Windows .exe/.dll
   | "macho" // macOS/iOS native binary
   | "elf" // Android/Linux native binary
+  | "firmware" // raw/embedded image (.bin/.img/.hex/.uf2, uImage, SquashFS…)
+  | "capture" // pcap / pcapng
   | "unknown";
+
+/** Zip-family kinds: their members are listed and read individually. */
+export function isZipKind(kind: string): kind is "apk" | "ipa" | "hap" | "zip" {
+  return kind === "apk" || kind === "ipa" || kind === "hap" || kind === "zip";
+}
+
+/** Single-file native binaries. */
+export function isNativeKind(kind: string): kind is "pe" | "macho" | "elf" {
+  return kind === "pe" || kind === "macho" || kind === "elf";
+}
 
 /** A "virtual file": a named unit of text to scan (a source file or an artifact member). */
 export interface ScanUnit {
@@ -32,17 +58,32 @@ export interface ScanUnit {
   text: string;
 }
 
-// Limits to keep triage bounded on large artifacts.
-const MAX_FILE_BYTES = 600 * 1024 * 1024; // refuse absurd inputs
-const MAX_ENTRY_BYTES = 64 * 1024 * 1024; // skip giant members
-/** Total decompressed bytes one archive may yield, and max central-directory entries (zip-bomb guards). */
-export const MAX_ARCHIVE_INFLATED_BYTES = 1024 * 1024 * 1024;
-export const MAX_ARCHIVE_ENTRIES = 200_000;
 /** Bundled app resources where configs, JS bundles and embedded secrets live. */
-const RESOURCE_MEMBER = /^(assets|res\/raw|www|Payload\/[^/]+\.app)\/.+\.(json|js|mjs|txt|xml|plist|properties|ya?ml|env|cfg|conf|ini|html)$|(^|\/)\.env(\.|$)/i;
+const RESOURCE_MEMBER = /^(assets|res\/raw|www|resources\/rawfile|Payload\/[^/]+\.app)\/.+\.(json|js|mjs|txt|xml|plist|properties|ya?ml|env|cfg|conf|ini|html)$|(^|\/)\.env(\.|$)/i;
 const MAX_RESOURCE_BYTES = 8 * 1024 * 1024;
-const MAX_STRINGS_PER_UNIT = 2 * 1024 * 1024; // cap extracted corpus per unit
-const MIN_STRING_LEN = 4;
+
+const EXT_KIND: Record<string, ArtifactKind> = {
+  ".apk": "apk",
+  ".aab": "apk",
+  ".ipa": "ipa",
+  ".hap": "hap",
+  ".hsp": "hap",
+  ".zip": "zip",
+  ".pcap": "capture",
+  ".pcapng": "capture",
+  ".cap": "capture",
+  ".hex": "firmware",
+  ".ihex": "firmware",
+  ".uf2": "firmware",
+  ".dfu": "firmware",
+  ".srec": "firmware",
+  ".s19": "firmware",
+  ".fw": "firmware",
+  ".img": "firmware",
+  ".bin": "firmware",
+  ".rom": "firmware",
+  ".trx": "firmware",
+};
 
 /** Members worth extracting strings from, by kind. */
 const INTERESTING = {
@@ -60,270 +101,44 @@ const INTERESTING = {
     /Info\.plist$/i.test(name) ||
     /embedded\.mobileprovision$/i.test(name) ||
     /\.entitlements$/i.test(name),
+  hap: (name: string) =>
+    /\.abc$/i.test(name) || // Ark bytecode (ArkTS/JS compiled)
+    /(^|\/)libs\/.*\.so$/i.test(name) ||
+    /^(module|config|pack)\.(json|info)$/i.test(name) ||
+    /^resources\/base\/profile\/[^/]+\.json$/i.test(name) || // network_config.json etc.
+    name === "resources.index",
   zip: (_name: string) => true,
 } as const;
 
 /** Detect an artifact's kind from its extension and magic bytes. */
-export async function detectKind(
-  targetPath: string,
-  isDirectory: boolean,
-): Promise<ArtifactKind> {
+export async function detectKind(targetPath: string, isDirectory: boolean): Promise<ArtifactKind> {
   if (isDirectory) return "source-dir";
-  const ext = path.extname(targetPath).toLowerCase();
-  if (ext === ".apk" || ext === ".aab") return "apk";
-  if (ext === ".ipa") return "ipa";
-  if (ext === ".zip") return "zip";
+  const head = await readHead(targetPath, 64);
+  if (!head || head.length < 4) return "unknown";
+  const native = sniffNative(head);
+  // Content wins over a generic extension: an ELF named firmware.bin is an ELF.
+  const byExt = EXT_KIND[path.extname(targetPath).toLowerCase()];
+  if (byExt && byExt !== "firmware") return byExt;
+  if (native) return native;
+  if (isPacketCapture(head)) return "capture";
+  if (byExt === "firmware" || sniffFirmwareHeader(head) || isHexFirmwareText(head)) return "firmware";
+  // PK.. → zip family (an .apk/.ipa with a non-standard name, or a plain zip)
+  if (head[0] === 0x50 && head[1] === 0x4b) return "zip";
+  return "unknown";
+}
 
-  let fh: Awaited<ReturnType<typeof fs.open>> | null = null;
+async function readHead(file: string, n: number): Promise<Buffer | null> {
+  const fh = await fs.open(file, "r").catch(() => null);
+  if (!fh) return null;
   try {
-    fh = await fs.open(targetPath, "r");
-    const buf = Buffer.alloc(8);
-    const { bytesRead } = await fh.read(buf, 0, 8, 0);
-    if (bytesRead < 4) return "unknown";
-    // PK.. → zip family (an .apk/.ipa with a non-standard name, or a plain zip)
-    if (buf[0] === 0x50 && buf[1] === 0x4b) return "zip";
-    // MZ → PE
-    if (buf[0] === 0x4d && buf[1] === 0x5a) return "pe";
-    // 0x7F 'E' 'L' 'F' → ELF
-    if (buf[0] === 0x7f && buf[1] === 0x45 && buf[2] === 0x4c && buf[3] === 0x46) {
-      return "elf";
-    }
-    const magic = buf.readUInt32BE(0);
-    // Mach-O (32/64, both endiannesses) and fat binaries.
-    if (
-      magic === 0xfeedface ||
-      magic === 0xcefaedfe ||
-      magic === 0xfeedfacf ||
-      magic === 0xcffaedfe ||
-      magic === 0xcafebabe ||
-      magic === 0xbebafeca
-    ) {
-      return "macho";
-    }
-    return "unknown";
-  } catch {
-    return "unknown";
-  } finally {
-    await fh?.close();
-  }
-}
-
-/** Extract printable ASCII and UTF-16LE strings from a buffer. */
-export function extractStrings(buf: Buffer, min = MIN_STRING_LEN): string {
-  const out: string[] = [];
-  let budget = MAX_STRINGS_PER_UNIT;
-
-  // ASCII runs.
-  let start = -1;
-  for (let i = 0; i < buf.length && budget > 0; i++) {
-    const c = buf[i];
-    const printable = c >= 0x20 && c <= 0x7e;
-    if (printable) {
-      if (start === -1) start = i;
-    } else if (start !== -1) {
-      if (i - start >= min) {
-        const s = buf.toString("latin1", start, i);
-        out.push(s);
-        budget -= s.length;
-      }
-      start = -1;
-    }
-  }
-  if (start !== -1 && buf.length - start >= min) {
-    out.push(buf.toString("latin1", start, buf.length));
-  }
-
-  // UTF-16LE runs (common in PE/.NET metadata): printable byte followed by 0x00.
-  budget = MAX_STRINGS_PER_UNIT;
-  start = -1;
-  let i = 0;
-  for (; i + 1 < buf.length && budget > 0; i += 2) {
-    const c = buf[i];
-    const hi = buf[i + 1];
-    const printable = hi === 0x00 && c >= 0x20 && c <= 0x7e;
-    if (printable) {
-      if (start === -1) start = i;
-    } else if (start !== -1) {
-      const len = (i - start) / 2;
-      if (len >= min) {
-        const s = buf.toString("utf16le", start, i);
-        out.push(s);
-        budget -= s.length;
-      }
-      start = -1;
-    }
-  }
-  // Flush a UTF-16 run that reaches the end of the buffer.
-  if (start !== -1 && (i - start) / 2 >= min) {
-    out.push(buf.toString("utf16le", start, i));
-  }
-
-  return out.join("\n");
-}
-
-export interface ZipEntry {
-  name: string;
-  method: number;
-  compressedSize: number;
-  uncompressedSize: number;
-  localHeaderOffset: number;
-}
-
-/** A parsed ZIP archive held in memory (APK/AAB/IPA are all ZIPs). */
-export interface ZipArchive {
-  buf: Buffer;
-  entries: ZipEntry[];
-  /** Offset of the central directory (the APK Signing Block sits right before it). */
-  cdOffset: number;
-  /** Read and decompress an entry by exact name; null if absent/unreadable. */
-  read(name: string): Promise<Buffer | null>;
-  /** Read and decompress an entry object. */
-  readEntry(entry: ZipEntry): Promise<Buffer | null>;
-}
-
-const U32 = 0xffffffff;
-
-function readU64(buf: Buffer, off: number): number {
-  // Safe for sizes < 2^53, which covers any artifact we'd load into memory.
-  return Number(buf.readBigUInt64LE(off));
-}
-
-/** Locate the End Of Central Directory record (and ZIP64 values when present). */
-function locateCentralDirectory(buf: Buffer): { cdOffset: number; cdCount: number } | null {
-  const EOCD_SIG = 0x06054b50;
-  let eocd = -1;
-  const minPos = Math.max(0, buf.length - (22 + 0xffff));
-  for (let i = buf.length - 22; i >= minPos; i--) {
-    if (buf.readUInt32LE(i) === EOCD_SIG) {
-      eocd = i;
-      break;
-    }
-  }
-  if (eocd === -1) return null;
-  let cdOffset = buf.readUInt32LE(eocd + 16);
-  let cdCount = buf.readUInt16LE(eocd + 10);
-
-  // ZIP64: the locator sits 20 bytes before the classic EOCD.
-  if ((cdOffset === U32 || cdCount === 0xffff) && eocd >= 20) {
-    const loc = eocd - 20;
-    if (buf.readUInt32LE(loc) === 0x07064b50) {
-      const z64 = readU64(buf, loc + 8);
-      if (z64 + 56 <= buf.length && buf.readUInt32LE(z64) === 0x06064b50) {
-        cdCount = readU64(buf, z64 + 32);
-        cdOffset = readU64(buf, z64 + 48);
-      }
-    }
-  }
-  if (cdOffset >= buf.length) return null;
-  return { cdOffset, cdCount };
-}
-
-/** Parse a ZIP central directory, honouring ZIP64 extra fields. */
-function parseCentralDirectory(buf: Buffer): { entries: ZipEntry[]; cdOffset: number } {
-  const loc = locateCentralDirectory(buf);
-  if (!loc) return { entries: [], cdOffset: buf.length };
-  const entries: ZipEntry[] = [];
-  let p = loc.cdOffset;
-  for (let n = 0; n < loc.cdCount && n < MAX_ARCHIVE_ENTRIES && p + 46 <= buf.length; n++) {
-    if (buf.readUInt32LE(p) !== 0x02014b50) break;
-    const method = buf.readUInt16LE(p + 10);
-    let compressedSize = buf.readUInt32LE(p + 20);
-    let uncompressedSize = buf.readUInt32LE(p + 24);
-    const nameLen = buf.readUInt16LE(p + 28);
-    const extraLen = buf.readUInt16LE(p + 30);
-    const commentLen = buf.readUInt16LE(p + 32);
-    let localHeaderOffset = buf.readUInt32LE(p + 42);
-    const name = buf.toString("utf8", p + 46, p + 46 + nameLen);
-
-    // ZIP64 extended information extra field (header id 0x0001).
-    if (uncompressedSize === U32 || compressedSize === U32 || localHeaderOffset === U32) {
-      let e = p + 46 + nameLen;
-      const extraEnd = e + extraLen;
-      while (e + 4 <= extraEnd) {
-        const id = buf.readUInt16LE(e);
-        const size = buf.readUInt16LE(e + 2);
-        if (id === 0x0001) {
-          let q = e + 4;
-          if (uncompressedSize === U32 && q + 8 <= e + 4 + size) {
-            uncompressedSize = readU64(buf, q);
-            q += 8;
-          }
-          if (compressedSize === U32 && q + 8 <= e + 4 + size) {
-            compressedSize = readU64(buf, q);
-            q += 8;
-          }
-          if (localHeaderOffset === U32 && q + 8 <= e + 4 + size) {
-            localHeaderOffset = readU64(buf, q);
-          }
-          break;
-        }
-        e += 4 + size;
-      }
-    }
-
-    entries.push({ name, method, compressedSize, uncompressedSize, localHeaderOffset });
-    p += 46 + nameLen + extraLen + commentLen;
-  }
-  return { entries, cdOffset: loc.cdOffset };
-}
-
-/** Read and decompress a single ZIP entry's bytes. Returns null if unreadable. */
-async function readZipEntry(buf: Buffer, entry: ZipEntry, maxOut = MAX_ENTRY_BYTES): Promise<Buffer | null> {
-  const lh = entry.localHeaderOffset;
-  if (lh + 30 > buf.length || buf.readUInt32LE(lh) !== 0x04034b50) return null;
-  const nameLen = buf.readUInt16LE(lh + 26);
-  const extraLen = buf.readUInt16LE(lh + 28);
-  const dataStart = lh + 30 + nameLen + extraLen;
-  const dataEnd = dataStart + entry.compressedSize;
-  if (dataEnd > buf.length) return null;
-  const compressed = buf.subarray(dataStart, dataEnd);
-  try {
-    if (entry.method === 0) return compressed.length > maxOut ? null : Buffer.from(compressed); // stored
-    // Deflate with a hard output cap: the declared size in the header is attacker-controlled.
-    if (entry.method === 8) return await inflateRaw(compressed, { maxOutputLength: maxOut });
-    return null; // unsupported method
+    const buf = Buffer.alloc(n);
+    const { bytesRead } = await fh.read(buf, 0, n, 0);
+    return buf.subarray(0, bytesRead);
   } catch {
     return null;
+  } finally {
+    await fh.close();
   }
-}
-
-/** Wrap an in-memory ZIP buffer. */
-export function openZipBuffer(buf: Buffer): ZipArchive {
-  const { entries, cdOffset } = parseCentralDirectory(buf);
-  const byName = new Map(entries.map((e) => [e.name, e]));
-  // Cumulative cap so many individually-small entries can't add up to a bomb.
-  let inflated = 0;
-  const budgeted = async (entry: ZipEntry): Promise<Buffer | null> => {
-    const room = MAX_ARCHIVE_INFLATED_BYTES - inflated;
-    if (room <= 0) return null;
-    const out = await readZipEntry(buf, entry, Math.min(MAX_ENTRY_BYTES, room));
-    if (out) inflated += out.length;
-    return out;
-  };
-  return {
-    buf,
-    entries,
-    cdOffset,
-    readEntry: (entry) => budgeted(entry),
-    async read(name) {
-      const e = byName.get(name);
-      return e ? budgeted(e) : null;
-    },
-  };
-}
-
-/** Load a file, refusing absurdly large inputs. */
-export async function loadArtifact(targetPath: string): Promise<Buffer> {
-  const stat = await fs.stat(targetPath);
-  if (stat.size > MAX_FILE_BYTES) {
-    throw new Error(`artifact too large to inspect (${stat.size} bytes)`);
-  }
-  return fs.readFile(targetPath);
-}
-
-/** Open a ZIP-family artifact from disk. */
-export async function openZip(targetPath: string): Promise<ZipArchive> {
-  return openZipBuffer(await loadArtifact(targetPath));
 }
 
 /**
@@ -340,11 +155,15 @@ export async function readArtifactUnits(
   if (kind === "pe" || kind === "macho" || kind === "elf") {
     return [{ name: path.basename(targetPath), text: extractStrings(buf) }];
   }
+  if (kind === "firmware") {
+    return [{ name: path.basename(targetPath), text: extractStrings(decodeFirmware(buf).image) }];
+  }
+  if (!isZipKind(kind)) {
+    throw new Error(kind === "capture" ? "a packet capture holds traffic, not code (use `are pinning` or `--capture`)" : `cannot read ${kind}`);
+  }
 
-  // zip-family: apk / ipa / zip
   const zip = openZipBuffer(buf);
-  const want =
-    kind === "apk" ? INTERESTING.apk : kind === "ipa" ? INTERESTING.ipa : INTERESTING.zip;
+  const want = INTERESTING[kind];
   const units: ScanUnit[] = [];
   for (const entry of zip.entries) {
     if (entry.name.endsWith("/")) continue;
@@ -356,35 +175,22 @@ export async function readArtifactUnits(
     // Bundled resources are only useful as text (configs, JS bundles, plists); skip opaque blobs.
     if (resource && !looksTextual(bytes)) continue;
     // Binary XML / arsc / dex / so: extract strings. Text members: keep as-is.
-    const isTextual = /\.(xml|plist|sf|mf|entitlements)$/i.test(entry.name);
+    const isTextual = /\.(xml|plist|sf|mf|entitlements|json|info)$/i.test(entry.name);
     const text = isTextual && looksTextual(bytes) ? bytes.toString("utf8") : extractStrings(bytes);
     units.push({ name: entry.name, text });
   }
   return units;
 }
 
-function looksTextual(buf: Buffer): boolean {
-  const n = Math.min(buf.length, 512);
-  let nonPrintable = 0;
-  for (let i = 0; i < n; i++) {
-    const c = buf[i];
-    if (c === 0 || (c < 0x09 && c !== 0x08)) nonPrintable++;
-  }
-  return nonPrintable / Math.max(1, n) < 0.1;
-}
-
 /** Map an artifact kind to the platform it most likely belongs to. */
 export function platformForKind(kind: ArtifactKind): Platform | undefined {
-  switch (kind) {
-    case "apk":
-      return "android";
-    case "ipa":
-      return "ios";
-    case "pe":
-      return "windows";
-    case "macho":
-      return "macos";
-    default:
-      return undefined;
-  }
+  const map: Partial<Record<ArtifactKind, Platform>> = {
+    apk: "android",
+    ipa: "ios",
+    hap: "harmonyos",
+    pe: "windows",
+    macho: "macos",
+    firmware: "embedded",
+  };
+  return map[kind];
 }

@@ -6,6 +6,7 @@ import { registerBuiltins } from "./modules/index.js";
 import { renderCatalog } from "./modules/catalog.js";
 import { buildProgram } from "./cli/program.js";
 import { renderCliReference } from "./cli/reference.js";
+import { PLATFORMS } from "./core/types.js";
 
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
 
@@ -26,8 +27,15 @@ describe("docs stay in sync with code", () => {
   });
   it("every toolbelt-linked module and every platforms.md module id exists", () => {
     const ids = new Set(registry.all().map((x) => x.id));
-    for (const id of read("../docs/platforms.md").match(/`(?:android|ios|macos|windows|web|common)\.[a-z0-9.-]+`/g) ?? []) {
+    const idRe = new RegExp(`\`(?:${PLATFORMS.join("|")})\\.[a-z0-9-]+\``, "g");
+    for (const id of read("../docs/platforms.md").match(idRe) ?? []) {
       expect(ids.has(id.slice(1, -1)), `docs/platforms.md references unknown module ${id}`).toBe(true);
     }
+  });
+  it("docs/report.schema.json lists exactly the known platforms", () => {
+    const schema = read("../docs/report.schema.json");
+    const enums = [...schema.matchAll(/"platform": \{ "enum": (\[[^\]]*\]) \}/g)].map((m) => JSON.parse(m[1]));
+    expect(enums.length).toBeGreaterThan(0);
+    for (const e of enums) expect([...e].sort()).toEqual([...PLATFORMS].sort());
   });
 });

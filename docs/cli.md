@@ -28,7 +28,7 @@ List external hardening/analysis tools ARE can point you at
 
 Scan a target and report how exposed it is to RE tooling
 
-- `path` — path to the app source dir or artifact (.apk/.ipa/.exe/.so/…)
+- `path` — path to the app source dir or artifact (.apk/.ipa/.hap/.exe/.so/firmware/…)
 
 | option | description |
 |---|---|
@@ -43,6 +43,8 @@ Scan a target and report how exposed it is to RE tooling
 | `--max-score <n>` | exit 1 if the exposure score exceeds <n> |
 | `--baseline <file>` | compare to a saved report; the gate then fails only on regressions |
 | `--save-baseline <file>` | save this run's report as JSON for later --baseline use (gate is not enforced on this run) |
+| `--capture <file>` | add certificate-pinning evidence from a pcap/pcapng recorded through an intercepting proxy |
+| `--host <pattern...>` | with --capture: only judge TLS connections to these hosts (`*` wildcard) |
 
 ## `are protect <path>`
 
@@ -86,6 +88,33 @@ Measure what a reverse engineer can still recover from a built artifact (optiona
 | `-p, --platform <platform>` | target platform (auto-detected for known artifacts) |
 | `--external` | also run installed adversary tools (jadx for APKs, nm for native binaries); skipped if absent |
 | `--json` | output as JSON |
+
+## `are pinning <capture>`
+
+Judge certificate pinning from a pcap/pcapng recorded while the app ran through an intercepting proxy
+
+- `capture` — pcap or pcapng file (record the device side of the proxied session)
+
+| option | description |
+|---|---|
+| `--host <pattern...>` | only judge connections to these hosts (SNI or address; `*` wildcard) |
+| `--connections` | list every TLS connection, not just the per-host verdict |
+| `--json` | output the analysis as JSON |
+| `--fail-on-bypass` | exit 1 if any host's traffic flowed through the proxy |
+
+## `are diff <before> <after>`
+
+Compare two saved diagnose reports (before → after): new, worsened, resolved and improved findings
+
+- `before` — earlier report (`are diagnose --json` / --save-baseline output)
+- `after` — later report
+
+| option | description |
+|---|---|
+| `--json` | output the comparison as JSON |
+| `--markdown <file>` | write a Markdown summary (appended if it is $GITHUB_STEP_SUMMARY) |
+| `--fail-on-regression` | exit 1 if any finding is new or worsened |
+| `--fail-on <severity>` | with --fail-on-regression: only count regressions at/above this severity (default: `low`) |
 
 ## `are mcp`
 

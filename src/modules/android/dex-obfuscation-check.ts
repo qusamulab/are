@@ -1,7 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { emitFiles, guardTarget, walkSource } from "../../engine/scan.js";
-import { detectKind, openZip } from "../../formats/artifact.js";
+import { emitFiles, guardTarget, inspectTarget, walkSource } from "../../engine/scan.js";
+import { openZip } from "../../formats/artifact.js";
 import { apkClassDescriptors, measureObfuscation } from "../../formats/apk.js";
 import { tool } from "../../toolbelt/index.js";
 import type {
@@ -132,11 +132,8 @@ export const androidDexObfuscationCheck: DefenseModule = {
 
   async diagnose(target: Target): Promise<Finding[]> {
     // Built artifact: measure obfuscation directly from the DEX class names.
-    const st = await fs.stat(target.path).catch(() => null);
-    if (st?.isFile()) {
-      const kind = await detectKind(target.path, false);
-      if (kind === "apk" || kind === "zip") return diagnoseApk(this.id, target.path);
-    }
+    const t = await inspectTarget(target.path);
+    if (t.exists && (t.kind === "apk" || t.kind === "zip")) return diagnoseApk(this.id, target.path);
 
     const guard = await guardTarget(
       target,

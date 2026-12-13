@@ -65,7 +65,7 @@ export const commonValueEncryption = presenceModule({
   description:
     "Checks for (and emits) masked in-memory values that resist memory scanners / value freezing.",
   threats: ["Cheat Engine", "GameGuardian", "memory scanner", "value freeze"],
-  excludePlatforms: ["web"],
+  excludePlatforms: ["web", "embedded"],
   indicators: [
     "Protected<",
     "obfuscated value",

@@ -1,5 +1,6 @@
 import { emitFiles, guardTarget, scanSource } from "../../engine/scan.js";
 import { tool } from "../../toolbelt/index.js";
+import { NATIVE_PLATFORMS } from "../../core/types.js";
 import type {
   DefenseModule,
   Finding,
@@ -20,7 +21,6 @@ import type {
  * notes. It is the defensive counterpart to the native decompilers REA drives.
  */
 
-const NATIVE_PLATFORMS = new Set(["android", "ios", "macos", "windows"]);
 const KG = tool("kagura")!;
 const THREATS = KG.counters;
 
@@ -90,8 +90,8 @@ export const kaguraObfuscation: DefenseModule = {
   threats: THREATS,
 
   appliesTo(target: Target): boolean {
-    // Native-code platforms only; web/managed targets have their own modules.
-    return NATIVE_PLATFORMS.has(target.platform);
+    // Native-code platforms (incl. embedded C/C++); web/managed targets have their own modules.
+    return NATIVE_PLATFORMS.has(target.platform) || target.platform === "embedded";
   },
 
   async diagnose(target: Target): Promise<Finding[]> {

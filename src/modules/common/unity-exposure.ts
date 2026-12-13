@@ -1,3 +1,4 @@
+import { findingKit } from "../../core/finding.js";
 import path from "node:path";
 import { inspectAssembly } from "../../formats/dotnet.js";
 import { findMembers, listMembers } from "../../engine/members.js";
@@ -6,11 +7,11 @@ import { recommend } from "../../toolbelt/index.js";
 import type {
   DefenseModule,
   Finding,
-  Platform,
   ProtectOptions,
   ProtectResult,
   Target,
 } from "../../core/types.js";
+import { NATIVE_PLATFORMS } from "../../core/types.js";
 
 /**
  * Common — Unity exposure.
@@ -28,7 +29,6 @@ import type {
 
 const ID = "common.unity-exposure";
 const THREATS = ["dnSpy", "ILSpy", "Il2CppDumper", "Il2CppInspector", "Ghidra", "IDA"];
-const NATIVE = new Set<Platform>(["android", "ios", "windows", "macos"]);
 /** Little-endian bytes of the IL2CPP metadata magic 0xFAB11BAF. */
 const METADATA_MAGIC = Buffer.from([0xaf, 0x1b, 0xb1, 0xfa]);
 
@@ -65,14 +65,14 @@ export const commonUnityExposure: DefenseModule = {
   threats: THREATS,
 
   appliesTo(target: Target): boolean {
-    return NATIVE.has(target.platform);
+    return NATIVE_PLATFORMS.has(target.platform);
   },
 
   async diagnose(target: Target): Promise<Finding[]> {
     const platform = target.platform;
     const listing = await listMembers(target.path);
     if (!listing) {
-      return [{ id: `${ID}.target-missing`, title: "Target path not found", platform, severity: "info", description: `Could not read target at ${target.path}.`, threats: THREATS }];
+      return [findingKit(ID, platform, THREATS).targetMissing(target.path)];
     }
 
     const mono = findMembers(listing, /(^|\/)Assembly-CSharp(-firstpass)?\.dll$/i);

@@ -1,23 +1,15 @@
 import pc from "picocolors";
 import path from "node:path";
-import { appendFile, stat, writeFile } from "node:fs/promises";
+import { appendFile, writeFile } from "node:fs/promises";
 import { registry } from "../core/registry.js";
-import { loadConfig, type LoadedConfig } from "../ci/config.js";
-import { loadPlugins } from "../ci/plugins.js";
+import { loadProject, type Project } from "../ci/project.js";
 import { toolsForModule } from "../toolbelt/index.js";
-import type { Finding, Platform } from "../core/types.js";
+import { PLATFORMS, isPlatform, type Finding, type Platform } from "../core/types.js";
 
-export const PLATFORMS: Platform[] = [
-  "android",
-  "ios",
-  "windows",
-  "macos",
-  "web",
-  "common",
-];
+export { PLATFORMS };
 
 export function parsePlatform(value: string): Platform {
-  if ((PLATFORMS as string[]).includes(value)) return value as Platform;
+  if (isPlatform(value)) return value;
   throw new Error(`Unknown platform "${value}". Use one of: ${PLATFORMS.join(", ")}`);
 }
 
@@ -49,21 +41,10 @@ export function printFinding(f: Finding): void {
 }
 
 /** Load config + .areignore and register any plugin modules. */
-export async function setup(targetPath: string | undefined, explicitConfig?: string): Promise<LoadedConfig> {
-  const dirs: string[] = [];
-  if (targetPath) {
-    const abs = path.resolve(targetPath);
-    const st = await stat(abs).catch(() => null);
-    if (st) dirs.push(st.isDirectory() ? abs : path.dirname(abs));
-  }
-  dirs.push(process.cwd());
-  const loaded = await loadConfig(explicitConfig, dirs);
-  if (loaded.config.plugins?.length) {
-    const base = loaded.path ? path.dirname(loaded.path) : process.cwd();
-    const ids = await loadPlugins(registry, loaded.config.plugins, base);
-    if (ids.length) console.error(pc.gray(`loaded ${ids.length} plugin module(s): ${ids.join(", ")}`));
-  }
-  return loaded;
+export async function setup(targetPath: string | undefined, explicitConfig?: string): Promise<Project> {
+  const project = await loadProject(registry, targetPath, { config: explicitConfig });
+  if (project.plugins.length) console.error(pc.gray(`loaded ${project.plugins.length} plugin module(s): ${project.plugins.join(", ")}`));
+  return project;
 }
 
 /** Write a report file; GitHub's step summary must be appended, not replaced. */

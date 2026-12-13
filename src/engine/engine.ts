@@ -1,10 +1,12 @@
-import { promises as fs } from "node:fs";
 import path from "node:path";
-import { detectKind, platformForKind } from "../formats/artifact.js";
+import { platformForKind } from "../formats/artifact.js";
 import { matchesAny, type AreConfig } from "../ci/config.js";
 import { buildReport, sortFindings } from "../ci/report.js";
 import type { ModuleRegistry } from "../core/registry.js";
+import { findingKit } from "../core/finding.js";
 import type { DefenseModule, Finding, Platform, Report, Target } from "../core/types.js";
+import { withScanSession } from "./session.js";
+import { inspectTarget } from "./target.js";
 
 /**
  * Diagnosis engine: resolve a target, pick modules, run them, apply the
@@ -20,6 +22,10 @@ export interface DiagnoseOptions {
   config?: AreConfig;
   /** Extra finding-id patterns to suppress (e.g. from .areignore). */
   ignore?: string[];
+  /** Files never to read as evidence (reports/baselines this run writes or reads). */
+  exclude?: (string | undefined)[];
+  /** Extra findings to merge in (e.g. from a packet capture); subject to ignore rules. */
+  extraFindings?: Finding[];
 }
 
 /** Resolve path/platform/kind, auto-detecting from the artifact when needed. */
@@ -28,9 +34,9 @@ export async function resolveTarget(
   opts: { platform?: Platform; kind?: string; config?: AreConfig },
 ): Promise<Target> {
   const resolved = path.resolve(targetPath);
-  const st = await fs.stat(resolved).catch(() => null);
-  if (!st) throw new TargetError(`Target not found: ${targetPath}`);
-  const detected = await detectKind(resolved, st.isDirectory());
+  const info = await inspectTarget(resolved);
+  if (!info.exists) throw new TargetError(`Target not found: ${targetPath}`);
+  const detected = info.kind;
   const platform = opts.platform ?? platformForKind(detected) ?? opts.config?.platform;
   if (!platform) {
     throw new TargetError(
@@ -68,26 +74,24 @@ export async function diagnose(
 ): Promise<DiagnosisResult> {
   const modules = selectModules(registry, target, opts.config);
   const ignore = [...(opts.config?.ignore ?? []), ...(opts.ignore ?? [])];
+  const findings = await withScanSession({ exclude: opts.exclude }, async () => {
+    const all: Finding[] = [];
+    for (const m of modules) all.push(...(await runModule(m, target)));
+    return all;
+  });
+  findings.push(...(opts.extraFindings ?? []));
   const kept: Finding[] = [];
   const suppressed: Finding[] = [];
-  for (const m of modules) {
-    let findings: Finding[];
-    try {
-      findings = await m.diagnose(target);
-    } catch (err) {
-      // One broken module must not take down the whole report.
-      findings = [
-        {
-          id: `${m.id}.error`,
-          title: "Module failed",
-          platform: m.platform,
-          severity: "info",
-          description: `${m.id} threw while diagnosing: ${err instanceof Error ? err.message : String(err)}`,
-          threats: m.threats,
-        },
-      ];
-    }
-    for (const f of findings) (matchesAny(f.id, ignore) ? suppressed : kept).push(f);
-  }
+  for (const f of findings) (matchesAny(f.id, ignore) ? suppressed : kept).push(f);
   return { report: buildReport(target, sortFindings(kept), modules.length), suppressed };
+}
+
+/** Run one module; a module that throws becomes an info finding instead of failing the run. */
+async function runModule(m: DefenseModule, target: Target): Promise<Finding[]> {
+  try {
+    return await m.diagnose(target);
+  } catch (err) {
+    const why = err instanceof Error ? err.message : String(err);
+    return [findingKit(m.id, m.platform, m.threats).info("error", "Module failed", `${m.id} threw while diagnosing: ${why}`)];
+  }
 }

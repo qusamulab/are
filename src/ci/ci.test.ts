@@ -12,12 +12,13 @@ import {
   validateConfig,
 } from "./config.js";
 import { diagnose, resolveTarget, selectModules, TargetError } from "../engine/engine.js";
-import { diffReports, evaluateGate, parseBaseline, severityAtLeast } from "./gate.js";
+import { diffReports, evaluateGate, parseBaseline, parseReport, ReportFileError, severityAtLeast } from "./gate.js";
+import { compareReports, diffToMarkdown, diffToText, verdict } from "./diff.js";
 import { assertModule, loadPlugins, PluginError } from "./plugins.js";
 import { initFiles, runInit } from "./init.js";
 import { buildReport, toMarkdown } from "./report.js";
 import { ModuleRegistry } from "../core/registry.js";
-import { excludeFromScan, resetScanExclusions, scanSource } from "../engine/scan.js";
+import { scanSource, withScanSession } from "../engine/scan.js";
 import { registerBuiltins } from "../modules/index.js";
 import { registry as globalRegistry } from "../core/registry.js";
 import type { DefenseModule, Finding, Target } from "../core/types.js";
@@ -39,7 +40,6 @@ beforeEach(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), "are-ci-"));
 });
 afterEach(async () => {
-  resetScanExclusions();
   await fs.rm(dir, { recursive: true, force: true });
 });
 
@@ -180,7 +180,7 @@ describe("plugins", () => {
     expect(() => assertModule({ ...ok, protect: 1 }, "p")).toThrow(/protect/);
   });
 
-  it("loads modules from an ES module file and rejects duplicates", async () => {
+  it("loads modules from an ES module file, idempotently, and rejects id clashes", async () => {
     await fs.writeFile(
       path.join(dir, "plugin.mjs"),
       `export const modules = [{ id: "web.in-house", name: "In-house", platform: "web", description: "d", threats: ["x"], appliesTo: () => true, diagnose: async () => [] }];`,
@@ -188,7 +188,11 @@ describe("plugins", () => {
     const reg = new ModuleRegistry();
     expect(await loadPlugins(reg, ["plugin.mjs"], dir)).toEqual(["web.in-house"]);
     expect(reg.get("web.in-house")).toBeDefined();
-    await expect(loadPlugins(reg, ["plugin.mjs"], dir)).rejects.toThrow(/Duplicate/);
+    // Re-loading the same file (same module objects) is a no-op, e.g. per MCP call…
+    expect(await loadPlugins(reg, ["plugin.mjs"], dir)).toEqual(["web.in-house"]);
+    // …but a different module claiming the same id is a clash.
+    await fs.writeFile(path.join(dir, "clash.mjs"), (await fs.readFile(path.join(dir, "plugin.mjs"), "utf8")));
+    await expect(loadPlugins(reg, ["clash.mjs"], dir)).rejects.toThrow(/Duplicate/);
 
     await fs.writeFile(path.join(dir, "bad.mjs"), `export default 42;`);
     await expect(loadPlugins(new ModuleRegistry(), ["bad.mjs"], dir)).rejects.toThrow(/DefenseModule\[\]/);
@@ -247,9 +251,10 @@ describe("scanner ignores ARE's own files", () => {
     const auto = await scanSource(dir, ["frida"]);
     expect(auto.matched).toEqual(["base.json"]);
     // …and CLI-declared output files are skipped on request.
-    excludeFromScan(path.join(dir, "base.json"));
-    const after = await scanSource(dir, ["frida"]);
+    const after = await withScanSession({ exclude: [path.join(dir, "base.json")] }, () => scanSource(dir, ["frida"]));
     expect(after.matched).toEqual([]);
+    // Exclusions are scoped to their session, not leaked process-wide.
+    expect((await scanSource(dir, ["frida"])).matched).toEqual(["base.json"]);
   });
 
   it("an end-to-end diagnose still flags the gap when a baseline sits in the tree", async () => {
@@ -258,8 +263,7 @@ describe("scanner ignores ARE's own files", () => {
     const t: Target = { path: dir, platform: "android", kind: "source-dir" };
     const first = (await diagnose(globalRegistry, t)).report;
     await fs.writeFile(path.join(dir, "base.json"), JSON.stringify(first));
-    excludeFromScan(path.join(dir, "base.json"));
-    const second = (await diagnose(globalRegistry, t)).report;
+    const second = (await diagnose(globalRegistry, t, { exclude: [path.join(dir, "base.json")] })).report;
     expect(second.exposureScore).toBe(first.exposureScore);
     expect(second.findings.map((f) => f.id)).toContain("android.frida-detection.missing");
   });
@@ -268,3 +272,36 @@ describe("scanner ignores ARE's own files", () => {
 function registerBuiltinsOnce() {
   if (globalRegistry.all().length === 0) registerBuiltins();
 }
+
+describe("diff", () => {
+  it("compares two reports: new, worsened, resolved, improved, unchanged", () => {
+    const before = report(finding("a.x.gone", "high"), finding("a.x.worse", "low"), finding("a.x.better", "high"), finding("a.x.same", "medium"));
+    const after = report(finding("a.x.worse", "high"), finding("a.x.better", "low"), finding("a.x.same", "medium"), finding("a.x.new", "medium"), finding("a.x.ok", "info"));
+    const c = compareReports(before, after);
+    expect(c.added.map((f) => f.id)).toEqual(["a.x.new"]); // info confirmations are not "new"
+    expect(c.worsened).toEqual([{ finding: expect.objectContaining({ id: "a.x.worse" }), from: "low" }]);
+    expect(c.resolved.map((f) => f.id)).toEqual(["a.x.gone"]);
+    expect(c.improved).toEqual([{ finding: expect.objectContaining({ id: "a.x.better" }), from: "high" }]);
+    expect(c.unchanged).toBe(1); // a.x.same; the new info confirmation is neither added nor unchanged
+    expect(c.scoreDelta).toBe(after.exposureScore - before.exposureScore);
+    expect(c.regressions.map((f) => f.id).sort()).toEqual(["a.x.new", "a.x.worse"]);
+    expect(compareReports(before, after, "high").regressions.map((f) => f.id)).toEqual(["a.x.worse"]);
+    expect(verdict(c)).toMatch(/^regressed/);
+    expect(verdict(compareReports(before, before))).toBe("no change");
+    expect(verdict(compareReports(before, report()))).toBe("improved");
+  });
+
+  it("renders text and markdown", () => {
+    const c = compareReports(report(finding("a.x.gone", "high")), report(finding("a.x.new|pipe", "medium")));
+    expect(diffToText(c).join("\n")).toMatch(/new \(1\)[\s\S]*resolved \(1\)/);
+    const md = diffToMarkdown(c);
+    expect(md).toContain("### New");
+    expect(md).toContain("a.x.new|pipe");
+    expect(md).toContain("**a.x.new\\|pipe**");
+  });
+
+  it("parseReport rejects things that aren't reports", () => {
+    expect(() => parseReport("nope", "before")).toThrow(/before is not valid JSON/);
+    expect(() => parseReport("{}", "after")).toThrow(ReportFileError);
+  });
+});

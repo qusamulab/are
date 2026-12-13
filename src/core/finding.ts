@@ -1,0 +1,79 @@
+import type { Finding, Platform, Severity } from "./types.js";
+
+/**
+ * Finding construction helpers.
+ *
+ * Every module builds findings whose id starts with the module id and whose
+ * platform/threats repeat the module's. A {@link FindingKit} binds those once,
+ * so a module states only what is specific to each finding — and the standard
+ * "target missing" / "needs source" / "needs artifact" notices read the same
+ * everywhere.
+ */
+
+export interface FindingSpec {
+  /** Appended to the module id: `<moduleId>.<suffix>`. */
+  suffix: string;
+  title: string;
+  severity: Severity;
+  description: string;
+  evidence?: string[];
+  remediation?: string;
+  /** Override the module's threats for this finding. */
+  threats?: string[];
+}
+
+export interface FindingKit {
+  readonly moduleId: string;
+  /** Build a finding with the bound id prefix, platform and threats. */
+  make(spec: FindingSpec): Finding;
+  /** Informational finding (a confirmation or a notice). */
+  info(suffix: string, title: string, description: string, evidence?: string[]): Finding;
+  /** `<id>.target-missing` — the target path does not exist. */
+  targetMissing(targetPath: string): Finding;
+  /** `<id>.needs-source` — this check reads a source tree, not an artifact. */
+  needsSource(hint: string): Finding;
+  /** `<id>.needs-artifact` — this check reads a built artifact, not source. */
+  needsArtifact(hint: string): Finding;
+}
+
+/**
+ * Bind a module's id, platform and threats.
+ *
+ * `platform` is the platform findings are reported under; modules that apply
+ * to several platforms usually pass the *target's* platform at diagnose time.
+ */
+export function findingKit(moduleId: string, platform: Platform, threats: string[]): FindingKit {
+  const make = (spec: FindingSpec): Finding => {
+    const f: Finding = {
+      id: `${moduleId}.${spec.suffix}`,
+      title: spec.title,
+      platform,
+      severity: spec.severity,
+      description: spec.description,
+      threats: spec.threats ?? threats,
+    };
+    if (spec.evidence !== undefined) f.evidence = spec.evidence;
+    if (spec.remediation !== undefined) f.remediation = spec.remediation;
+    return f;
+  };
+  const info = (suffix: string, title: string, description: string, evidence?: string[]) =>
+    make({ suffix, title, severity: "info", description, evidence });
+  return {
+    moduleId,
+    make,
+    info,
+    targetMissing: (p) => info("target-missing", "Target path not found", `Could not read target at ${p}.`),
+    needsSource: (hint) => info("needs-source", "Point ARE at the source directory", hint),
+    needsArtifact: (hint) => info("needs-artifact", "Point ARE at a built artifact", hint),
+  };
+}
+
+/** `are protect --module <id>` remediation hint. */
+export function protectHint(moduleId: string): string {
+  return `Run \`are protect --module ${moduleId}\`.`;
+}
+
+/** "N thing(s)" with naive pluralisation. */
+export function plural(n: number, word: string, pluralWord = `${word}s`): string {
+  return `${n} ${n === 1 ? word : pluralWord}`;
+}

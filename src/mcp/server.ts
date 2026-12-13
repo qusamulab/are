@@ -1,20 +1,21 @@
 import path from "node:path";
-import { readFile, stat } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import type { Readable, Writable } from "node:stream";
 import { registry } from "../core/registry.js";
 import { registerBuiltins } from "../modules/index.js";
 import { diagnose, resolveTarget, selectModules } from "../engine/engine.js";
-import { loadConfig } from "../ci/config.js";
-import { loadPlugins } from "../ci/plugins.js";
+import { loadProject } from "../ci/project.js";
+import { PluginError } from "../ci/plugins.js";
 import { TOOLBELT, toolsFor, toolsForModule } from "../toolbelt/index.js";
 import { measureRecoverability, compareMetrics } from "../verify/verify.js";
 import { gapModuleIds, parseDiagnosisReport } from "../protect/wiring.js";
 import { selectProtectModules, runProtect, ProtectSelectionError } from "../protect/plan.js";
 import { parseJsonl, summarize, findAnomalies } from "../monitor/index.js";
 import { envelope, VERSION } from "../core/version.js";
-import { evaluateGate } from "../ci/gate.js";
-import { SEVERITIES } from "../ci/config.js";
-import type { Platform, Severity } from "../core/types.js";
+import { evaluateGate, parseReport } from "../ci/gate.js";
+import { compareReports } from "../ci/diff.js";
+import { analyzeCaptureFile, pinningFindings, verdictsByHost } from "../verify/pinning.js";
+import { PLATFORMS, SEVERITIES, isPlatform, isSeverity, type Platform } from "../core/types.js";
 
 /**
  * ARE as an MCP server (stdio, newline-delimited JSON-RPC 2.0), so an agent can
@@ -27,7 +28,6 @@ import type { Platform, Severity } from "../core/types.js";
  *  - Output paths for protect can never escape the working directory / root.
  */
 
-const PLATFORMS = ["android", "ios", "windows", "macos", "web", "common"] as const;
 const SUPPORTED_PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const MAX_TEXT = 200_000;
 
@@ -55,7 +55,7 @@ function pathArg(opts: McpOptions, p: unknown, name: string): string {
 
 function platformArg(v: unknown): Platform | undefined {
   if (v === undefined) return undefined;
-  if (typeof v === "string" && (PLATFORMS as readonly string[]).includes(v)) return v as Platform;
+  if (isPlatform(v)) return v;
   throw new ToolError(`\`platform\` must be one of: ${PLATFORMS.join(", ")}.`);
 }
 
@@ -67,17 +67,14 @@ function ensureBuiltins(): Promise<void> {
   return ready;
 }
 
-async function loadFor(opts: McpOptions, targetPath: string) {
-  const st = await stat(targetPath).catch(() => null);
-  const dirs = [st?.isDirectory() ? targetPath : path.dirname(targetPath), opts.cwd ?? process.cwd()];
-  const loaded = await loadConfig(undefined, dirs);
-  if (loaded.config.plugins?.length) {
-    // Plugins run arbitrary code: only when the operator opted in, since the agent picks the path.
-    if (process.env.ARE_MCP_ALLOW_PLUGINS === "1") {
-      await loadPlugins(registry, loaded.config.plugins, loaded.path ? path.dirname(loaded.path) : process.cwd()).catch(() => []);
-    }
-  }
-  return loaded;
+function loadFor(opts: McpOptions, targetPath: string) {
+  // Plugins run arbitrary code: only when the operator opted in, since the agent picks the path.
+  return loadProject(registry, targetPath, { cwd: opts.cwd, allowPlugins: process.env.ARE_MCP_ALLOW_PLUGINS === "1" }).catch(
+    async (e) => {
+      if (e instanceof PluginError) return loadProject(registry, targetPath, { cwd: opts.cwd, allowPlugins: false });
+      throw e;
+    },
+  );
 }
 
 interface ToolDef {
@@ -88,7 +85,7 @@ interface ToolDef {
   run(args: Record<string, unknown>, opts: McpOptions): Promise<unknown>;
 }
 
-const pathProp = { type: "string", description: "Path to an app source/build directory or a packaged artifact (.apk/.aab/.ipa/.exe/.dll/.so/Mach-O)." };
+const pathProp = { type: "string", description: "Path to an app source/build directory or a packaged artifact (.apk/.aab/.ipa/.hap/.exe/.dll/.so/Mach-O/firmware image)." };
 const platformProp = { enum: [...PLATFORMS], description: "Target platform; auto-detected for known artifacts." };
 
 export const TOOLS: ToolDef[] = [
@@ -115,6 +112,7 @@ export const TOOLS: ToolDef[] = [
       properties: {
         path: pathProp, platform: platformProp,
         failOn: { enum: [...SEVERITIES], description: "Also report whether the gate would fail at this severity." },
+        capture: { type: "string", description: "Optional pcap/pcapng recorded through an intercepting proxy; adds certificate-pinning evidence." },
       },
     },
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
@@ -123,11 +121,13 @@ export const TOOLS: ToolDef[] = [
       const p = pathArg(opts, a.path, "path");
       const loaded = await loadFor(opts, p);
       const target = await resolveTarget(p, { platform: platformArg(a.platform), config: loaded.config });
-      const { report, suppressed } = await diagnose(registry, target, { config: loaded.config, ignore: loaded.ignoreFromFile });
+      const extraFindings =
+        a.capture === undefined ? [] : pinningFindings(await analyzeCaptureFile(pathArg(opts, a.capture, "capture")), target.platform);
+      const { report, suppressed } = await diagnose(registry, target, { config: loaded.config, ignore: loaded.ignoreFromFile, extraFindings });
       const out: Record<string, unknown> = { ...envelope(report), suppressed: suppressed.length };
       if (a.failOn !== undefined) {
-        if (!SEVERITIES.includes(a.failOn as Severity)) throw new ToolError(`failOn must be one of: ${SEVERITIES.join(", ")}`);
-        const gate = evaluateGate(report, { failOn: a.failOn as Severity });
+        if (!isSeverity(a.failOn)) throw new ToolError(`failOn must be one of: ${SEVERITIES.join(", ")}`);
+        const gate = evaluateGate(report, { failOn: a.failOn });
         out.gate = { passed: gate.passed, reasons: gate.reasons };
       }
       return out;
@@ -145,6 +145,44 @@ export const TOOLS: ToolDef[] = [
       const after = await measureRecoverability(await mk(a.after, "after"));
       const before = a.before === undefined ? undefined : await measureRecoverability(await mk(a.before, "before"));
       return { after, before, comparison: before ? compareMetrics(before, after) : undefined };
+    },
+  },
+  {
+    name: "are_pinning",
+    description:
+      "Judge certificate pinning from a pcap/pcapng recorded while the user's app ran through an intercepting proxy: per host, whether traffic flowed through the proxy (bypassed), the client refused (enforced), or it is inconclusive. Reads plaintext TLS framing only; nothing is decrypted.",
+    inputSchema: {
+      type: "object",
+      required: ["capture"],
+      properties: {
+        capture: { type: "string", description: "Path to the .pcap/.pcapng file." },
+        hosts: { type: "array", items: { type: "string" }, description: "Only judge these hosts (SNI or address; `*` wildcard)." },
+      },
+    },
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+    async run(a, opts) {
+      const hosts = Array.isArray(a.hosts) ? a.hosts.filter((h): h is string => typeof h === "string") : undefined;
+      const analysis = await analyzeCaptureFile(pathArg(opts, a.capture, "capture"), { hosts });
+      return { hosts: verdictsByHost(analysis), packets: analysis.packets, tcpConnections: analysis.tcpConnections, cleartext: analysis.cleartext };
+    },
+  },
+  {
+    name: "are_diff",
+    description: "Compare two saved are_diagnose reports (before → after): new, worsened, resolved and improved findings and the score change.",
+    inputSchema: {
+      type: "object",
+      required: ["before", "after"],
+      properties: {
+        before: { type: "string", description: "Path to the earlier report JSON." },
+        after: { type: "string", description: "Path to the later report JSON." },
+        failOn: { enum: [...SEVERITIES], description: "Count regressions at/above this severity (default low)." },
+      },
+    },
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+    async run(a, opts) {
+      if (a.failOn !== undefined && !isSeverity(a.failOn)) throw new ToolError(`failOn must be one of: ${SEVERITIES.join(", ")}`);
+      const load = async (k: string) => parseReport(await readFile(pathArg(opts, a[k], k), "utf8"), k);
+      return compareReports(await load("before"), await load("after"), (a.failOn as typeof SEVERITIES[number] | undefined) ?? "low");
     },
   },
   {
@@ -285,7 +323,7 @@ export async function serveStdio(input: Readable, output: Writable, opts: McpOpt
     while ((nl = buffer.indexOf("\n")) !== -1) {
       const line = buffer.slice(0, nl).trim();
       buffer = buffer.slice(nl + 1);
-      // Sequential: tools share process-wide scan state (e.g. excluded paths).
+      // Sequential: replies keep request order, and protect writes must not interleave.
       if (line) chain = chain.then(() => process_(line));
     }
   }

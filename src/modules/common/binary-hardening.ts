@@ -1,18 +1,11 @@
+import { findingKit, plural } from "../../core/finding.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { detectKind, loadArtifact, openZip } from "../../formats/artifact.js";
+import { isNativeKind, isZipKind, loadArtifact, openZip } from "../../formats/artifact.js";
 import { binaryFacts, binaryFormat, type BinaryFacts } from "../../formats/binfacts.js";
-import { emitFiles, walkSource } from "../../engine/scan.js";
+import { emitFiles, inspectTarget, walkSource } from "../../engine/scan.js";
 import { recommend } from "../../toolbelt/index.js";
-import type {
-  DefenseModule,
-  Finding,
-  Platform,
-  ProtectOptions,
-  ProtectResult,
-  Severity,
-  Target,
-} from "../../core/types.js";
+import { NATIVE_PLATFORMS, type DefenseModule, type Finding, type ProtectOptions, type ProtectResult, type Severity, type Target } from "../../core/types.js";
 
 /**
  * Common — native binary hardening.
@@ -27,7 +20,6 @@ import type {
 
 const ID = "common.binary-hardening";
 const THREATS = ["Ghidra", "IDA", "Hopper", "checksec", "binary patching", "memory corruption"];
-const NATIVE = new Set<Platform>(["android", "ios", "macos", "windows"]);
 const MAX_BINARIES = 200;
 const MAX_BINARY_BYTES = 256 * 1024 * 1024;
 
@@ -37,9 +29,9 @@ interface NamedFacts {
 }
 
 async function collectBinaries(target: Target): Promise<NamedFacts[] | null> {
-  const st = await fs.stat(target.path).catch(() => null);
-  if (!st) return null;
-  const kind = await detectKind(target.path, st.isDirectory());
+  const t = await inspectTarget(target.path);
+  if (!t.exists) return null;
+  const { kind } = t;
   const out: NamedFacts[] = [];
   const add = (name: string, buf: Buffer) => {
     const facts = binaryFacts(buf);
@@ -65,11 +57,11 @@ async function collectBinaries(target: Target): Promise<NamedFacts[] | null> {
     return out;
   }
 
-  if (kind === "apk" || kind === "ipa" || kind === "zip") {
+  if (isZipKind(kind)) {
     const zip = await openZip(target.path);
     for (const e of zip.entries) {
       if (out.length >= MAX_BINARIES) break;
-      const isLib = /(^|\/)lib\/[^/]+\/[^/]+\.so$/.test(e.name);
+      const isLib = /(^|\/)libs?\/[^/]+\/[^/]+\.so$/.test(e.name); // lib/ (APK), libs/ (HAP)
       const isAppBinary =
         /^Payload\/([^/]+)\.app\/\1$/.test(e.name) ||
         /\.framework\/[^/.]+$/.test(e.name) ||
@@ -82,7 +74,7 @@ async function collectBinaries(target: Target): Promise<NamedFacts[] | null> {
     return out;
   }
 
-  if (kind === "pe" || kind === "macho" || kind === "elf") {
+  if (isNativeKind(kind)) {
     add(path.basename(target.path), await loadArtifact(target.path));
   }
   return out;
@@ -239,26 +231,20 @@ export const commonBinaryHardening: DefenseModule = {
   threats: THREATS,
 
   appliesTo(target: Target): boolean {
-    return NATIVE.has(target.platform);
+    return NATIVE_PLATFORMS.has(target.platform);
   },
 
   async diagnose(target: Target): Promise<Finding[]> {
+    const kit = findingKit(ID, target.platform, THREATS);
     const binaries = await collectBinaries(target);
-    const platform = target.platform;
-    if (binaries === null) {
-      return [{ id: `${ID}.target-missing`, title: "Target path not found", platform, severity: "info", description: `Could not read target at ${target.path}.`, threats: THREATS }];
-    }
+    if (binaries === null) return [kit.targetMissing(target.path)];
     if (binaries.length === 0) {
       return [
-        {
-          id: `${ID}.no-binaries`,
-          title: "No native binaries found",
-          platform,
-          severity: "info",
-          description:
-            "No ELF/Mach-O/PE binaries were found. Point ARE at a built artifact (.apk/.ipa/.exe/.so) or a build output directory to check binary hardening.",
-          threats: THREATS,
-        },
+        kit.info(
+          "no-binaries",
+          "No native binaries found",
+          "No ELF/Mach-O/PE binaries were found. Point ARE at a built artifact (.apk/.ipa/.hap/.exe/.so) or a build output directory to check binary hardening.",
+        ),
       ];
     }
 
@@ -266,42 +252,42 @@ export const commonBinaryHardening: DefenseModule = {
     for (const rule of RULES) {
       const hits = binaries.filter((b) => rule.test(b.facts));
       if (hits.length === 0) continue;
-      findings.push({
-        id: `${ID}.${rule.suffix}`,
-        title: `${rule.title} (${hits.length}/${binaries.length} binaries)`,
-        platform,
-        severity: rule.severity,
-        description: rule.description,
-        threats: THREATS,
-        evidence: hits.slice(0, 20).map(label),
-        remediation: `${rule.remediation} (\`are protect --module ${ID}\` emits a flags guide.)`,
-      });
+      findings.push(
+        kit.make({
+          suffix: rule.suffix,
+          title: `${rule.title} (${hits.length}/${binaries.length} binaries)`,
+          severity: rule.severity,
+          description: rule.description,
+          evidence: hits.slice(0, 20).map(label),
+          remediation: `${rule.remediation} (\`are protect --module ${ID}\` emits a flags guide.)`,
+        }),
+      );
     }
 
     const managed = binaries.filter((b) => b.facts.dotnet);
     if (managed.length) {
-      findings.push({
-        id: `${ID}.dotnet`,
-        title: "Managed (.NET) assemblies detected",
-        platform,
-        severity: "info",
-        description:
-          "These PEs are .NET assemblies; their CIL decompiles to near-source C#. See windows.dotnet-obfuscation-check for obfuscation status.",
-        threats: ["dnSpy", "ILSpy"],
-        evidence: managed.slice(0, 20).map(label),
-      });
+      findings.push(
+        kit.make({
+          suffix: "dotnet",
+          title: "Managed (.NET) assemblies detected",
+          severity: "info",
+          description:
+            "These PEs are .NET assemblies; their CIL decompiles to near-source C#. See windows.dotnet-obfuscation-check for obfuscation status.",
+          threats: ["dnSpy", "ILSpy"],
+          evidence: managed.slice(0, 20).map(label),
+        }),
+      );
     }
 
     if (findings.length === 0) {
-      findings.push({
-        id: `${ID}.ok`,
-        title: `${binaries.length} native binar${binaries.length === 1 ? "y" : "ies"} look hardened`,
-        platform,
-        severity: "info",
-        description: "No missing PIE/NX/canary/RELRO, unstripped symbols or debug entitlements were found.",
-        threats: THREATS,
-        evidence: binaries.slice(0, 20).map(label),
-      });
+      findings.push(
+        kit.info(
+          "ok",
+          `${plural(binaries.length, "native binary", "native binaries")} look hardened`,
+          "No missing PIE/NX/canary/RELRO, unstripped symbols or debug entitlements were found.",
+          binaries.slice(0, 20).map(label),
+        ),
+      );
     }
     return findings;
   },

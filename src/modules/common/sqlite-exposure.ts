@@ -36,7 +36,7 @@ export const commonSqliteExposure = runtimeModule({
   name: "SQLite database exposure",
   description: "Finds plaintext SQLite databases bundled in the artifact and flags sensitive-looking schemas; recognises SQLCipher.",
   threats: ["sqlite3", "DB Browser for SQLite", "static analysis", "backup extraction"],
-  platforms: ["android", "ios", "macos", "windows", "common"],
+  platforms: ["android", "ios", "harmonyos", "macos", "windows", "common"],
   guide: { dir: ["common", "sqlite"], file: "SQLITE_HARDENING.md", text: GUIDE, summary: "Emitted a SQLite/SQLCipher hardening guide." },
   async detect(listing) {
     const out: FindingInput[] = [];

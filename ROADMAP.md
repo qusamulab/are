@@ -22,7 +22,10 @@ Each ARE analysis vector maps to something REA actually does:
 | dnSpy / CIL | Windows .NET obfuscation |
 | Frida / Substrate / Xposed | hook detection (all platforms) |
 | JavaScript / sourceMaps / Electron / CDP | web source-map/obfuscation/devtools/secret-leak |
-| il2cpp / flutter / wasm | Unity/Flutter/Wasm exposure *(planned)* |
+| il2cpp / flutter / wasm | Unity/Flutter/Wasm exposure |
+| Ark bytecode / hdc | HarmonyOS app config, ArkGuard coverage, pinning |
+| binwalk / flash dumps / JTAG | firmware encryption, debug surface, secure boot, debug-port lockdown |
+| mitmproxy / Burp (dynamic) | capture-based pinning evidence (`are pinning`, `diagnose --capture`) |
 
 ---
 
@@ -109,7 +112,13 @@ authoritative rather than heuristic.
 - [x] `are setup` registers the MCP server with Claude Code / Cursor / VS Code / Claude Desktop (merge, backup, dry-run).
 - [x] App Attest x5c chain validation in the emitted verifier (root CA supplied by you; tested with real X.509 chains).
 - [x] Godot `.pck` module.
-- [ ] Modules: firmware/embedded, HarmonyOS (.hap — needs a new platform), pcap/capture-based pinning evidence.
+- [x] HarmonyOS platform (`.hap`/`.hsp`): `harmonyos.app-config`, `harmonyos.arkguard-obfuscation`, `harmonyos.ssl-pinning`.
+- [x] Embedded platform (raw / Intel HEX / S-record / UF2 images): `embedded.firmware-encryption`, `embedded.debug-surface`, `embedded.secure-boot`, `embedded.debug-port-lockdown`.
+- [x] pcap/pcapng capture-based pinning evidence: `are pinning`, `are diagnose --capture`, MCP `are_pinning`.
+- [x] `are diff` (text / JSON / Markdown, `--fail-on-regression`) and MCP `are_diff`.
+- [x] Engine refactor: per-run scan sessions (shared target reads, scoped exclusions), single platform/severity definitions, `findingKit`, shared project loading for CLI + MCP.
+- [ ] Real HAP fixtures (needs DevEco/hvigor) and a real-device pcap in `tests/conformance`.
+- [ ] Firmware: carve and recurse into SquashFS/CramFS so file-level modules run on the extracted rootfs.
 
 ---
 
