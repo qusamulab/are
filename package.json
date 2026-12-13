@@ -1,21 +1,26 @@
 {
   "name": "are",
-  "version": "0.0.1",
-  "description": "ARE — Anti Reverse Engineering. A cross-platform toolkit that diagnoses, hardens, and monitors your own apps against reverse-engineering tools. The defensive counterpart to REA.",
+  "version": "1.0.0",
+  "description": "ARE \u2014 Anti Reverse Engineering. A cross-platform toolkit that diagnoses, hardens, and monitors your own apps against reverse-engineering tools. The defensive counterpart to REA.",
   "license": "MIT",
   "type": "module",
   "bin": {
     "are": "./dist/cli.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "docs",
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "dev": "tsx src/cli.ts",
     "start": "node dist/cli.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:e2e": "vitest run tests/e2e",
+    "prepublishOnly": "npm run typecheck && npm run build && npm test"
   },
   "engines": {
     "node": ">=18"
@@ -29,5 +34,17 @@
     "tsx": "^4.19.0",
     "typescript": "^5.6.0",
     "vitest": "^2.1.0"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/qusamulab/are.git"
+  },
+  "keywords": [
+    "anti-reverse-engineering",
+    "security",
+    "hardening",
+    "obfuscation",
+    "mobile-security",
+    "sarif"
+  ]
 }

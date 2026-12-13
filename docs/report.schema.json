@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/qusamulab/are/docs/report.schema.json",
+  "title": "ARE diagnosis report (schemaVersion 1)",
+  "type": "object",
+  "required": ["schemaVersion", "tool", "target", "generatedAt", "findings", "exposureScore", "modulesRun"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "tool": {
+      "type": "object",
+      "required": ["name", "version"],
+      "properties": { "name": { "type": "string" }, "version": { "type": "string" } }
+    },
+    "target": {
+      "type": "object",
+      "required": ["path", "platform", "kind"],
+      "properties": {
+        "path": { "type": "string" },
+        "platform": { "enum": ["android", "ios", "windows", "macos", "web", "common"] },
+        "kind": { "type": "string" }
+      }
+    },
+    "generatedAt": { "type": "string", "format": "date-time" },
+    "exposureScore": { "type": "number", "minimum": 0 },
+    "modulesRun": { "type": "integer", "minimum": 0 },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "platform", "severity", "description", "threats"],
+        "properties": {
+          "id": { "type": "string", "description": "Stable; first two dot-segments are the module id" },
+          "title": { "type": "string" },
+          "platform": { "enum": ["android", "ios", "windows", "macos", "web", "common"] },
+          "severity": { "enum": ["info", "low", "medium", "high", "critical"] },
+          "description": { "type": "string" },
+          "threats": { "type": "array", "items": { "type": "string" } },
+          "evidence": { "type": "array", "items": { "type": "string" }, "description": "Secrets are always redacted" },
+          "remediation": { "type": "string" }
+        }
+      }
+    }
+  }
+}

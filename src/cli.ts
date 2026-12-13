@@ -33,6 +33,7 @@ import { evaluateGate, parseBaseline } from "./core/gate.js";
 import { loadPlugins, PluginError } from "./core/plugins.js";
 import { excludeFromScan } from "./core/scan.js";
 import { runInit } from "./core/init.js";
+import { VERSION, envelope } from "./core/version.js";
 import { gapModuleIds, parseDiagnosisReport, renderWiringGuide, DiagnosisFileError } from "./core/wiring.js";
 import type { ProtectResult } from "./core/types.js";
 import { TOOLBELT, toolsFor, toolsForModule } from "./core/toolbelt.js";
@@ -88,7 +89,7 @@ program
   .description(
     "ARE — Anti Reverse Engineering. Diagnose, harden, and monitor your own apps against RE tooling.",
   )
-  .version("0.3.0");
+  .version(VERSION);
 
 program
   .command("list")
@@ -263,12 +264,12 @@ program
         say(pc.green(`wrote Markdown report to ${opts.markdown}`));
       }
       if (opts.saveBaseline) {
-        await writeFile(path.resolve(opts.saveBaseline), JSON.stringify(report, null, 2), "utf8");
+        await writeFile(path.resolve(opts.saveBaseline), JSON.stringify(envelope(report), null, 2), "utf8");
         say(pc.green(`saved baseline to ${opts.saveBaseline}`));
       }
 
       if (opts.json) {
-        console.log(JSON.stringify(report, null, 2));
+        console.log(JSON.stringify(envelope(report), null, 2));
       } else {
         console.log(pc.bold(`\nARE diagnosis — ${target.path}`));
         console.log(pc.gray(`platform=${target.platform} kind=${target.kind} modules=${report.modulesRun}\n`));
