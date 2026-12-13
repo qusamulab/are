@@ -49,6 +49,9 @@ You get per-metric verdicts (improved / same / regressed) for readable identifie
 leaked build paths, secrets, class-name obfuscation and native symbols, and exit code 1 if
 anything got worse. These are cheap-attacker proxies, **not proof of resistance**.
 
+![Illustrative verify output: before vs after hardening](assets/before-after.png)
+
+
 ## 4. Gate it in CI
 ```bash
 are init .          # scaffolds are.config.json, .areignore and a GitHub Actions workflow

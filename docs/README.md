@@ -16,6 +16,9 @@ asks "what is inside this binary?", ARE asks "what would REA find in mine?".
 | **Verify** | `are verify` | Did the hardening measurably reduce what can be recovered? |
 | **Monitor** | `are monitor` | Which checks are firing in the field, and where? |
 
+![Workflow: diagnose, protect, verify, monitor](assets/pillars.png)
+
+
 Covers Android, iOS, macOS, Windows and web, plus runtimes such as Flutter, Unity,
 Electron, Godot, React Native, Go, Rust and packaged Python — see the
 [module catalog](modules.md).

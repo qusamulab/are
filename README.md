@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/assets/hero.png" alt="ARE — Anti Reverse Engineering: a shield with a padlock over a stylised disassembly listing" width="100%"></p>
+
 # ARE — Anti Reverse Engineering
 
 **ARE is the defensive counterpart to a reverse-engineering framework.** Where a
@@ -13,6 +15,8 @@ questions:
 > ⚠️ ARE is for protecting software **you own or are authorized to test**.
 > Client-side defenses only raise the attacker's cost — they never make an app
 > un-reversible. Make real trust decisions server-side.
+
+<p align="center"><img src="docs/assets/pillars.png" alt="Workflow: diagnose, protect, verify, monitor" width="100%"></p>
 
 ## Design
 

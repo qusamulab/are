@@ -17,6 +17,8 @@ src/
   test/       fixture builders (excluded from the build)
 ```
 
+![Layer dependency rules](assets/architecture.png)
+
 ## Dependency rule
 A layer may import only the layers below it. Enforced by `src/architecture.test.ts`:
 
@@ -28,7 +30,7 @@ A layer may import only the layers below it. Enforced by `src/architecture.test.
 | engine | core, formats, ci |
 | verify | core, formats, analysis, engine |
 | modules | core, formats, analysis, engine, toolbelt |
-| mcp | everything except cli |
+| mcp | core, ci, engine, modules, monitor, protect, toolbelt, verify |
 | cli | everything |
 
 `cli` and `mcp` are thin front ends over the same functions (`diagnose`,
