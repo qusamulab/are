@@ -89,7 +89,7 @@ the modules each one remedies** — so a finding recommends a concrete fix and
 | [Play Integrity API](https://developer.android.com/google/play/integrity) | monitor | Google's server-verified device/app/account integrity — pair with the client root/repackage checks. |
 | [App Attest / DeviceCheck](https://developer.apple.com/documentation/devicecheck) | monitor | Apple's server-verified app attestation — pair with the client jailbreak/debugger checks. |
 
-Guides: [docs/](docs/README.md) — CI, plugins, monitor, per-platform walkthroughs.
+Guides: [docs/](docs/README.md) — CI, plugins, monitor, MCP, per-platform walkthroughs.
 
 ## Quick start
 
@@ -154,12 +154,14 @@ During development you can skip the build step with `npm run dev -- <args>`
 Implemented and usable end-to-end:
 
 - **All three pillars** — `diagnose`, `protect`, `monitor` — plus `list` and `tools`.
-- **37 modules** across Android, iOS, macOS, Windows, web and common, each with
+- **43 modules** across Android, iOS, macOS, Windows, web and common, each with
   `diagnose` and (where it applies) `protect`.
 - **Source *and* packaged-artifact inspection** — point ARE at a source/build
   tree or straight at a `.apk`/`.aab`/`.ipa`/`.exe`/`.dll`/Mach-O/`.so`; a
   dependency-free ZIP reader + strings scanner inspects the relevant members,
   and the platform is auto-detected from the artifact.
+- **MCP server** — `are mcp` exposes diagnose / verify / protect (dry-run by default) / tools to coding agents; see [docs/mcp.md](docs/mcp.md).
+- **`are verify`** — measures what a reverse engineer can still recover from a built artifact, before vs after hardening.
 - **CI gating** — `--fail-on <severity>`, `--max-score`, `--baseline` (fail only on regressions), `are.config.json`, `.areignore`, ES-module plugins, and `are init`. Exit codes: `1` gate failed, `2` usage/config error.
 - **Runtime & secret coverage** — Unity/IL2CPP, Flutter, Electron (asar), WebAssembly, CSP, secret leaks (always redacted), SSL pinning, keychain exposure.
 - **Reports** as text, `--json`, `--sarif` (GitHub Code Scanning) and `--html`.

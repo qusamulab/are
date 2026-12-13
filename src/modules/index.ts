@@ -30,6 +30,12 @@ import { commonValueEncryption } from "./common/value-encryption.js";
 import { kaguraObfuscation } from "./common/kagura-obfuscation.js";
 import { commonBinaryHardening } from "./common/binary-hardening.js";
 import { androidSslPinning } from "./android/ssl-pinning.js";
+import { commonGoExposure } from "./common/go-exposure.js";
+import { commonRustExposure } from "./common/rust-exposure.js";
+import { commonSqliteExposure } from "./common/sqlite-exposure.js";
+import { commonHybridExposure } from "./common/hybrid-exposure.js";
+import { commonPythonExposure } from "./common/python-exposure.js";
+import { commonElectronFuses } from "./common/electron-fuses.js";
 import { androidPlayIntegrity } from "./android/play-integrity.js";
 import { iosAppAttest } from "./ios/app-attest.js";
 import { androidEmulatorDetection } from "./android/emulator-detection.js";
@@ -60,6 +66,12 @@ export function registerBuiltins(): void {
   registry.register(androidSigningScheme);
   registry.register(androidSslPinning);
   registry.register(androidEmulatorDetection);
+  registry.register(commonGoExposure);
+  registry.register(commonRustExposure);
+  registry.register(commonSqliteExposure);
+  registry.register(commonHybridExposure);
+  registry.register(commonPythonExposure);
+  registry.register(commonElectronFuses);
   registry.register(androidPlayIntegrity);
   registry.register(iosAppAttest);
 

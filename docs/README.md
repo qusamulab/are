@@ -2,6 +2,8 @@
 
 - [CI & gating](ci.md) — exit codes, `--fail-on`, baselines, config, `.areignore`, reports
 - [Writing plugins](plugins.md) — add private modules without forking
+- [MCP server](mcp.md) — use ARE from a coding agent
+- [JSON report format](json.md) · [Releasing](releasing.md)
 - [Monitor](monitor.md) — ingest, auth/signing, forwarding, dashboard
 - [Platform guides](platforms.md) — Android, iOS, Windows, macOS, web end to end
 
