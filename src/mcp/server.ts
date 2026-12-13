@@ -9,7 +9,7 @@ import { loadPlugins } from "../ci/plugins.js";
 import { TOOLBELT, toolsFor, toolsForModule } from "../toolbelt/index.js";
 import { measureRecoverability, compareMetrics } from "../verify/verify.js";
 import { gapModuleIds, parseDiagnosisReport, renderWiringGuide } from "../protect/wiring.js";
-import { parseJsonl, summarize, findAnomalies } from "../monitor/monitor.js";
+import { parseJsonl, summarize, findAnomalies } from "../monitor/index.js";
 import { envelope, VERSION } from "../core/version.js";
 import { evaluateGate } from "../ci/gate.js";
 import { SEVERITIES } from "../ci/config.js";

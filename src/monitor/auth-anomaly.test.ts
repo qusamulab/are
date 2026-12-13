@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   authorize, signBody, eventSeverity, findAnomalies, forwardEvent, dashboardHtml,
   type ThreatEvent, type FetchLike,
-} from "./monitor.js";
+} from "./index.js";
 
 const ev = (o: Partial<ThreatEvent> = {}): ThreatEvent => ({
   app: "a", platform: "android", module: "android.frida-detection",

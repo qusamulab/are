@@ -6,7 +6,7 @@ import {
   formatSummary,
   toJsonl,
   EventValidationError,
-} from "./monitor.js";
+} from "./index.js";
 
 const valid = {
   app: "com.example.app",
