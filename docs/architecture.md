@@ -17,8 +17,6 @@ src/
   test/       fixture builders (excluded from the build)
 ```
 
-![Layer dependency rules](assets/architecture.png)
-
 ## Dependency rule
 A layer may import only the layers below it. Enforced by `src/architecture.test.ts`:
 

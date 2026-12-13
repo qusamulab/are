@@ -2,9 +2,6 @@
 
 Let your coding agent diagnose and harden **your own** apps.
 
-![Coding agent talking to are mcp, which works on your app](assets/agents-mcp.png)
-
-
 ```bash
 are setup claude-code        # writes ./.mcp.json (also: cursor, vscode, claude-desktop); --dry-run to preview
 claude mcp add are -- npx -y are mcp                 # Claude Code, alternative
