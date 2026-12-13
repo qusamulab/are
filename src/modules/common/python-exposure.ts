@@ -1,4 +1,4 @@
-import { runtimeModule, readCapped, isNativeBinary, isBinaryCandidate, type FindingInput } from "./kit.js";
+import { runtimeModule, readCapped, isNativeBinary, isBinaryCandidate, type FindingInput } from "../kit.js";
 import { findMembers } from "../../core/members.js";
 
 /**

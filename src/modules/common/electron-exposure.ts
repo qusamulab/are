@@ -1,4 +1,4 @@
-import { parseAsar } from "../../core/asar.js";
+import { parseAsar } from "../../formats/asar.js";
 import { findMembers, listMembers } from "../../core/members.js";
 import { emitFiles } from "../../core/scan.js";
 import type {

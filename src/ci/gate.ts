@@ -1,5 +1,5 @@
-import type { Finding, Report, Severity } from "./types.js";
-import { SEVERITY_WEIGHT } from "./types.js";
+import type { Finding, Report, Severity } from "../core/types.js";
+import { SEVERITY_WEIGHT } from "../core/types.js";
 
 /**
  * CI gate. Decides pass/fail from a report, optionally relative to a baseline

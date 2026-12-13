@@ -5,7 +5,7 @@ import path from "node:path";
 import { gapModuleIds, parseDiagnosisReport, renderWiringGuide, DiagnosisFileError } from "./wiring.js";
 import { androidPlayIntegrity } from "../modules/android/play-integrity.js";
 import { iosAppAttest } from "../modules/ios/app-attest.js";
-import type { Finding } from "./types.js";
+import type { Finding } from "../core/types.js";
 
 const f = (id: string, severity: Finding["severity"]): Finding =>
   ({ id, severity, title: "t", platform: "android", description: "d", threats: [] });

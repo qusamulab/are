@@ -5,7 +5,7 @@ import {
   readArtifactUnits,
   type ArtifactKind,
   type ScanUnit,
-} from "./artifact.js";
+} from "../formats/artifact.js";
 import type {
   DefenseModule,
   Finding,

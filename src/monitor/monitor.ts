@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import type { Platform, Severity } from "./types.js";
+import type { Platform, Severity } from "../core/types.js";
 
 /**
  * Monitor — the third ARE pillar (diagnose / protect / **monitor**).

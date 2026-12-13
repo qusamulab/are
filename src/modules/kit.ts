@@ -1,6 +1,6 @@
-import { listMembers, type MemberListing } from "../../core/members.js";
-import { emitFiles } from "../../core/scan.js";
-import type { DefenseModule, Finding, Platform, ProtectOptions, ProtectResult, Target } from "../../core/types.js";
+import { listMembers, type MemberListing } from "../core/members.js";
+import { emitFiles } from "../core/scan.js";
+import type { DefenseModule, Finding, Platform, ProtectOptions, ProtectResult, Target } from "../core/types.js";
 
 /**
  * Kit for runtime/packaging-specific modules: they all (1) list the target's

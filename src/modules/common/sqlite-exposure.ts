@@ -1,4 +1,4 @@
-import { runtimeModule, type FindingInput } from "./kit.js";
+import { runtimeModule, type FindingInput } from "../kit.js";
 import { findMembers, readText } from "../../core/members.js";
 
 /**

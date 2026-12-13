@@ -1,6 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { detectKind, loadArtifact, openZip, type ArtifactKind } from "./artifact.js";
+import { detectKind, loadArtifact, openZip, type ArtifactKind } from "../formats/artifact.js";
 import { walkSource } from "./scan.js";
 
 /**

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { buildReport, sortFindings, toSarif, toHtml } from "./report.js";
-import type { Finding, Target } from "./types.js";
+import type { Finding, Target } from "../core/types.js";
 
 const target: Target = { path: "/app", platform: "android", kind: "apk" };
 

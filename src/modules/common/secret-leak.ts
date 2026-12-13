@@ -1,5 +1,5 @@
 import { emitFiles, loadTargetUnits, SOURCE_EXTENSIONS } from "../../core/scan.js";
-import { findSecrets, type SecretClass } from "../../core/secrets.js";
+import { findSecrets, type SecretClass } from "../../analysis/secrets.js";
 import type {
   DefenseModule,
   Finding,

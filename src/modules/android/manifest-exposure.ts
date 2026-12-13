@@ -1,8 +1,8 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { detectKind, openZip } from "../../core/artifact.js";
-import { parseAndroidXml } from "../../core/axml.js";
-import { analyzeManifest, exposedComponents, type ManifestFacts } from "../../core/manifest.js";
+import { detectKind, openZip } from "../../formats/artifact.js";
+import { parseAndroidXml } from "../../formats/axml.js";
+import { analyzeManifest, exposedComponents, type ManifestFacts } from "../../formats/manifest.js";
 import { emitFiles, walkSource } from "../../core/scan.js";
 import type {
   DefenseModule,

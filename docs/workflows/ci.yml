@@ -30,4 +30,4 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci && npm run build
-      - run: node dist/cli.js diagnose dist --platform common --sarif are.sarif --markdown "$GITHUB_STEP_SUMMARY"
+      - run: node dist/cli/main.js diagnose dist --platform common --sarif are.sarif --markdown "$GITHUB_STEP_SUMMARY"

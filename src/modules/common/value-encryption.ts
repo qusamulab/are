@@ -1,5 +1,5 @@
 import { presenceModule } from "../../core/scan.js";
-import { recommend } from "../../core/toolbelt.js";
+import { recommend } from "../../toolbelt/index.js";
 
 /**
  * Common — in-memory value encryption.

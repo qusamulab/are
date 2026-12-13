@@ -13,7 +13,7 @@ import { androidSigningScheme } from "../modules/android/signing-scheme.js";
 import { androidDexObfuscationCheck } from "../modules/android/dex-obfuscation-check.js";
 import { commonBinaryHardening } from "../modules/common/binary-hardening.js";
 import { windowsDotnetObfuscationCheck } from "../modules/windows/dotnet-obfuscation-check.js";
-import type { Target } from "./types.js";
+import type { Target } from "../core/types.js";
 
 const MANIFEST = makeAxml({
   tag: "manifest",

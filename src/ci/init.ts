@@ -1,7 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { CONFIG_FILE, IGNORE_FILE } from "./config.js";
-import type { Platform } from "./types.js";
+import type { Platform } from "../core/types.js";
 
 /** Files `are init` scaffolds, as name → content. */
 export function initFiles(platform: Platform | undefined, artifactHint: string): Record<string, string> {

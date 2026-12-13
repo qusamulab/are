@@ -1,5 +1,5 @@
-import type { Finding, Report, Target } from "./types.js";
-import { SEVERITY_WEIGHT } from "./types.js";
+import type { Finding, Report, Target } from "../core/types.js";
+import { SEVERITY_WEIGHT } from "../core/types.js";
 
 /** Build a scored report from the findings produced for a target. */
 export function buildReport(

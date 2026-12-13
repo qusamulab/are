@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { TOOLBELT, toolsFor, toolsForModule, tool, recommend } from "./toolbelt.js";
-import { registry } from "./registry.js";
+import { TOOLBELT, toolsFor, toolsForModule, tool, recommend } from "./index.js";
+import { registry } from "../core/registry.js";
 import { registerBuiltins } from "../modules/index.js";
 
 describe("toolbelt", () => {

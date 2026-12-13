@@ -2,13 +2,13 @@ import { spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { listMembers, type Member } from "./members.js";
-import { loadTargetUnits } from "./scan.js";
-import { openZip } from "./artifact.js";
-import { apkClassDescriptors, measureObfuscation } from "./apk.js";
-import { binaryFacts } from "./binfacts.js";
-import { findSecrets } from "./secrets.js";
-import type { Target } from "./types.js";
+import { listMembers, type Member } from "../core/members.js";
+import { loadTargetUnits } from "../core/scan.js";
+import { openZip } from "../formats/artifact.js";
+import { apkClassDescriptors, measureObfuscation } from "../formats/apk.js";
+import { binaryFacts } from "../formats/binfacts.js";
+import { findSecrets } from "../analysis/secrets.js";
+import type { Target } from "../core/types.js";
 
 /**
  * Verify — the adversary's view.

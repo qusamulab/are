@@ -2,7 +2,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import { promisify } from "node:util";
-import type { Platform } from "./types.js";
+import type { Platform } from "../core/types.js";
 
 /**
  * Artifact reader — lets ARE inspect *packaged* artifacts (APK/AAB/IPA, PE,

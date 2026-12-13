@@ -17,30 +17,30 @@ import {
   dashboardHtml,
   EventValidationError,
   type ThreatEvent,
-} from "./core/monitor.js";
-import { registry } from "./core/registry.js";
-import { registerBuiltins } from "./modules/index.js";
-import { toSarif, toHtml, toMarkdown } from "./core/report.js";
-import { diagnose, resolveTarget, selectModules, TargetError } from "./core/engine.js";
+} from "../monitor/monitor.js";
+import { registry } from "../core/registry.js";
+import { registerBuiltins } from "../modules/index.js";
+import { toSarif, toHtml, toMarkdown } from "../ci/report.js";
+import { diagnose, resolveTarget, selectModules, TargetError } from "../core/engine.js";
 import {
   loadConfig,
   parseSeverity,
   ConfigError,
   type AreConfig,
   type LoadedConfig,
-} from "./core/config.js";
-import { evaluateGate, parseBaseline } from "./core/gate.js";
-import { loadPlugins, PluginError } from "./core/plugins.js";
-import { excludeFromScan } from "./core/scan.js";
-import { runInit } from "./core/init.js";
-import { serveStdio } from "./mcp/server.js";
-import { VERSION, envelope } from "./core/version.js";
-import { measureRecoverability, compareMetrics, formatMetrics, runJadx } from "./core/verify.js";
-import { gapModuleIds, parseDiagnosisReport, renderWiringGuide, DiagnosisFileError } from "./core/wiring.js";
-import type { ProtectResult } from "./core/types.js";
-import { TOOLBELT, toolsFor, toolsForModule } from "./core/toolbelt.js";
-import type { ExternalTool } from "./core/toolbelt.js";
-import type { Finding, Platform, Target } from "./core/types.js";
+} from "../ci/config.js";
+import { evaluateGate, parseBaseline } from "../ci/gate.js";
+import { loadPlugins, PluginError } from "../ci/plugins.js";
+import { excludeFromScan } from "../core/scan.js";
+import { runInit } from "../ci/init.js";
+import { serveStdio } from "../mcp/server.js";
+import { VERSION, envelope } from "../core/version.js";
+import { measureRecoverability, compareMetrics, formatMetrics, runJadx } from "../verify/verify.js";
+import { gapModuleIds, parseDiagnosisReport, renderWiringGuide, DiagnosisFileError } from "../protect/wiring.js";
+import type { ProtectResult } from "../core/types.js";
+import { TOOLBELT, toolsFor, toolsForModule } from "../toolbelt/index.js";
+import type { ExternalTool } from "../toolbelt/index.js";
+import type { Finding, Platform, Target } from "../core/types.js";
 
 registerBuiltins();
 

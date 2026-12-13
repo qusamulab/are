@@ -1,4 +1,4 @@
-import type { Finding, ProtectResult, Target } from "./types.js";
+import type { Finding, ProtectResult, Target } from "../core/types.js";
 
 /** Module id a finding belongs to: the first two dot-segments ("android.frida-detection"). */
 export function moduleOfFinding(f: Finding): string {

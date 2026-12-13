@@ -1,5 +1,5 @@
-import { runtimeModule, readCapped, isNativeBinary, isBinaryCandidate, type FindingInput } from "./kit.js";
-import { binaryFacts } from "../../core/binfacts.js";
+import { runtimeModule, readCapped, isNativeBinary, isBinaryCandidate, type FindingInput } from "../kit.js";
+import { binaryFacts } from "../../formats/binfacts.js";
 import { findMembers, readText } from "../../core/members.js";
 
 /**

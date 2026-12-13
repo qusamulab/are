@@ -1,8 +1,8 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { detectKind, platformForKind } from "./artifact.js";
-import { matchesAny, type AreConfig } from "./config.js";
-import { buildReport, sortFindings } from "./report.js";
+import { detectKind, platformForKind } from "../formats/artifact.js";
+import { matchesAny, type AreConfig } from "../ci/config.js";
+import { buildReport, sortFindings } from "../ci/report.js";
 import type { ModuleRegistry } from "./registry.js";
 import type { DefenseModule, Finding, Platform, Report, Target } from "./types.js";
 

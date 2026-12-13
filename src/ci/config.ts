@@ -1,6 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import type { Platform, Severity } from "./types.js";
+import type { Platform, Severity } from "../core/types.js";
 
 /**
  * `are.config.json` + `.areignore`.

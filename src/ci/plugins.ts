@@ -1,7 +1,7 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import type { ModuleRegistry } from "./registry.js";
-import type { DefenseModule } from "./types.js";
+import type { ModuleRegistry } from "../core/registry.js";
+import type { DefenseModule } from "../core/types.js";
 
 /**
  * Plugin API. A plugin is an ES module (`.mjs`/`.js`) that exports either
