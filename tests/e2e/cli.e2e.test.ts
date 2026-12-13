@@ -81,6 +81,15 @@ describe("CLI end to end", () => {
     for (const f of ["are.config.json", ".areignore", ".github/workflows/are.yml"]) expect(existsSync(path.join(dir, f))).toBe(true);
   });
 
+  it("setup writes a project-scoped MCP config (never the user's home)", async () => {
+    const dir = await app({});
+    expect(are(["setup", "claude-code", "--dry-run"], dir).code).toBe(0);
+    expect(existsSync(path.join(dir, ".mcp.json"))).toBe(false);
+    expect(are(["setup", "claude-code"], dir).code).toBe(0);
+    expect(JSON.parse(await readFile(path.join(dir, ".mcp.json"), "utf8")).mcpServers.are.command).toBe("npx");
+    expect(are(["setup", "nope"], dir).code).toBe(2);
+  });
+
   it("monitor refuses a non-loopback bind without auth", () => {
     expect(are(["monitor", "-H", "0.0.0.0", "-P", "7993"]).code).toBe(2);
   });

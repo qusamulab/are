@@ -40,12 +40,15 @@ export interface RecoverabilityMetrics {
   binaries?: { total: number; unstripped: number; pdbLeaks: number };
   /** Debug artifacts shipped alongside the code. */
   debugArtifacts: number;
+  /** Distinct Objective-C class symbols and Swift mangled symbols recoverable (the class-dump surface). */
+  runtimeSymbols: number;
 }
 
 const IDENT = /\b[a-z]{2,}(?:[A-Z][a-z0-9]{2,}){1,}\b/g;
 const URL_RE = /\bhttps?:\/\/[^\s"'<>\\)]{4,}/g;
 const PATH_LEAK = /(?:\/Users\/[\w.-]+\/|\/home\/[\w.-]+\/|[A-Z]:\\Users\\[\w.-]+\\|\/build\/|\/workspace\/)[^\s"']{3,}/g;
 const DEBUG_FILE = /(\.map$|\.pdb$|\.dSYM\/|(^|\/)mapping\.txt$|\.debug$|\.dwarf$)/i;
+const RUNTIME_SYM = /_?OBJC_CLASS_\$_\w+|_\$s[0-9A-Za-z_]{8,}/g;
 const MAX_TRACKED = 1_000_000;
 
 function collect(re: RegExp, text: string, into: Set<string>): void {
@@ -63,10 +66,12 @@ export async function measureRecoverability(target: Target): Promise<Recoverabil
   const urls = new Set<string>();
   const leaks = new Set<string>();
   const secrets = new Set<string>();
+  const syms = new Set<string>();
   for (const u of loaded.units) {
     collect(IDENT, u.text, idents);
     collect(URL_RE, u.text, urls);
     collect(PATH_LEAK, u.text, leaks);
+    collect(RUNTIME_SYM, u.text, syms);
     for (const s of findSecrets(u.text)) secrets.add(s.key);
   }
 
@@ -77,6 +82,7 @@ export async function measureRecoverability(target: Target): Promise<Recoverabil
     sourcePathLeaks: leaks.size,
     secrets: secrets.size,
     debugArtifacts: 0,
+    runtimeSymbols: syms.size,
   };
 
   const listing = await listMembers(target.path);
@@ -139,6 +145,7 @@ function flatten(m: RecoverabilityMetrics): { metric: string; value: number; dir
     { metric: "source-path leaks", value: m.sourcePathLeaks, dir: "lower-better", tol: 0 },
     { metric: "secrets", value: m.secrets, dir: "lower-better", tol: 0 },
     { metric: "debug artifacts shipped", value: m.debugArtifacts, dir: "lower-better", tol: 0 },
+    { metric: "ObjC/Swift symbols", value: m.runtimeSymbols, dir: "lower-better", tol: 0 },
   ];
   if (m.classes) out.push({ metric: "class-name obfuscation", value: m.classes.obfuscatedRatio, dir: "higher-better", tol: 0.02 });
   if (m.binaries) {
@@ -212,6 +219,24 @@ export async function runJadx(apk: string, runner: Runner = defaultRunner, timeo
   }
 }
 
+export interface NmResult {
+  status: "ok" | "skipped" | "failed";
+  reason?: string;
+  /** Defined symbols `nm` can list (what a quick native triage sees). */
+  definedSymbols?: number;
+}
+
+/** Count defined symbols with the system `nm` — the first thing an analyst runs on a native binary. */
+export async function runNm(file: string, runner: Runner = defaultRunner, timeoutMs = 60_000): Promise<NmResult> {
+  const r = await runner("nm", [file], timeoutMs);
+  if (r.missing) return { status: "skipped", reason: "nm is not installed" };
+  if (r.code === null) return { status: "failed", reason: "nm did not finish (timeout)" };
+  // Lines look like "<addr> T _name"; undefined imports have type U/u and are not the program's own symbols.
+  const defined = r.stdout.split("\n").filter((l) => /^\s*[0-9a-fA-F]+\s+[A-Za-z]\s+\S+/.test(l) && !/^\s*[0-9a-fA-F]+\s+[Uu]\s/.test(l)).length;
+  if (r.code !== 0 && defined === 0) return { status: "ok", definedSymbols: 0, reason: "no symbols (stripped) or unsupported format" };
+  return { status: "ok", definedSymbols: defined };
+}
+
 export function formatMetrics(m: RecoverabilityMetrics): string[] {
   const lines = [
     `readable identifiers : ${m.readableIdentifiers}`,
@@ -219,6 +244,7 @@ export function formatMetrics(m: RecoverabilityMetrics): string[] {
     `source-path leaks    : ${m.sourcePathLeaks}`,
     `secrets (redacted)   : ${m.secrets}`,
     `debug artifacts      : ${m.debugArtifacts}`,
+    `ObjC/Swift symbols   : ${m.runtimeSymbols}`,
   ];
   if (m.classes) lines.push(`class obfuscation    : ${(m.classes.obfuscatedRatio * 100).toFixed(1)}% of ${m.classes.inScope} classes`);
   if (m.binaries) lines.push(`native binaries      : ${m.binaries.total} (${m.binaries.unstripped} unstripped, ${m.binaries.pdbLeaks} PDB leaks)`);

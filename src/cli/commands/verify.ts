@@ -2,7 +2,7 @@ import type { Command } from "commander";
 import pc from "picocolors";
 import { resolveTarget } from "../../engine/engine.js";
 import { envelope } from "../../core/version.js";
-import { measureRecoverability, compareMetrics, formatMetrics, runJadx } from "../../verify/verify.js";
+import { measureRecoverability, compareMetrics, formatMetrics, runJadx, runNm } from "../../verify/verify.js";
 import { parsePlatform } from "../shared.js";
 
 export function registerVerify(program: Command): void {
@@ -12,7 +12,7 @@ export function registerVerify(program: Command): void {
     .argument("<after>", "the hardened build (.apk/.ipa/.exe/.so/Mach-O/dir)")
     .option("-b, --before <path>", "the un-hardened build; exit 1 if any recoverability metric got worse")
     .option("-p, --platform <platform>", "target platform (auto-detected for known artifacts)")
-    .option("--external", "also run installed adversary tools (jadx for APKs); skipped if absent")
+    .option("--external", "also run installed adversary tools (jadx for APKs, nm for native binaries); skipped if absent")
     .option("--json", "output as JSON")
     .action(async (after: string, opts: { before?: string; platform?: string; external?: boolean; json?: boolean }) => {
       const say = opts.json ? console.error : console.log;
@@ -23,9 +23,10 @@ export function registerVerify(program: Command): void {
       const beforeM = opts.before ? await measureRecoverability(await tgt(opts.before)) : undefined;
       const cmp = beforeM ? compareMetrics(beforeM, afterM) : undefined;
       const jadx = opts.external && afterM.kind === "apk" ? await runJadx(afterTarget.path) : undefined;
+      const nm = opts.external && (afterM.kind === "macho" || afterM.kind === "elf") ? await runNm(afterTarget.path) : undefined;
 
       if (opts.json) {
-        console.log(JSON.stringify(envelope({ target: afterTarget, after: afterM, before: beforeM, comparison: cmp, jadx }), null, 2));
+        console.log(JSON.stringify(envelope({ target: afterTarget, after: afterM, before: beforeM, comparison: cmp, jadx, nm }), null, 2));
       } else {
         say(pc.bold(`\nARE verify — ${afterTarget.path}`));
         if (afterM.kind === "source-dir") say(pc.yellow("source directory: everything is readable by definition; verify is meant for built artifacts."));
@@ -45,7 +46,11 @@ export function registerVerify(program: Command): void {
             ? `  decompiled classes: ${jadx.decompiledClasses ?? "unknown"}, errors: ${jadx.decompileErrors}`
             : `  ${jadx.status}: ${jadx.reason}`);
         }
-        say(pc.gray("\nThese are cheap-attacker proxies, not proof of resistance."));
+        if (nm) {
+        say(pc.bold("\nnm:"));
+        say(nm.status === "ok" ? `  defined symbols: ${nm.definedSymbols}${nm.reason ? ` (${nm.reason})` : ""}` : `  ${nm.status}: ${nm.reason}`);
+      }
+      say(pc.gray("\nThese are cheap-attacker proxies, not proof of resistance."));
       }
       if (cmp?.regressed) {
         for (const d of cmp.deltas.filter((x) => x.verdict === "regressed")) console.error(pc.red(`✗ regressed: ${d.metric} ${d.before} → ${d.after}`));
