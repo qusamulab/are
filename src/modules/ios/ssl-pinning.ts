@@ -1,3 +1,4 @@
+import { findingKit } from "../../core/finding.js";
 import { emitFiles, loadTargetUnits } from "../../engine/scan.js";
 import type {
   DefenseModule,
@@ -79,7 +80,7 @@ export const iosSslPinning: DefenseModule = {
   async diagnose(target: Target): Promise<Finding[]> {
     const loaded = await loadTargetUnits(target);
     if (loaded.kind === "missing") {
-      return [{ id: `${ID}.target-missing`, title: "Target path not found", platform: "ios", severity: "info", description: `Could not read target at ${target.path}.`, threats: THREATS }];
+      return [findingKit(ID, "ios", THREATS).targetMissing(target.path)];
     }
     if (!loaded.scannable) {
       return [{ id: `${ID}.unsupported-target`, title: "Target could not be inspected", platform: "ios", severity: "info", description: loaded.hint ?? "Point ARE at the app source or an .ipa.", threats: THREATS }];

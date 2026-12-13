@@ -1,12 +1,14 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { detectKind, loadArtifact, openZip, type ArtifactKind } from "../formats/artifact.js";
-import { walkSource } from "./scan.js";
+import { isNativeKind, isZipKind, loadArtifact, openZip, type ArtifactKind } from "../formats/artifact.js";
+import { memo } from "./session.js";
+import { inspectTarget } from "./target.js";
+import { walkSource } from "./walk.js";
 
 /**
  * Members — a uniform view of "the files inside this target", whether it is a
- * source/build directory, a zip-family artifact (.apk/.ipa/.zip/.aab) or a lone
- * binary. Runtime-specific modules (Unity, Flutter, Electron, WebAssembly) only
+ * source/build directory, a zip-family artifact (.apk/.ipa/.hap/.zip/.aab) or
+ * a lone binary. Runtime-specific modules (Unity, Flutter, Electron, Wasm) only
  * care *whether a given file exists and what is in it*, not how it is packaged.
  */
 
@@ -24,40 +26,35 @@ export interface MemberListing {
 
 const MAX_DIR_FILES = 30000;
 
-/** List a target's files, or null when the target doesn't exist. */
-export async function listMembers(targetPath: string): Promise<MemberListing | null> {
-  const st = await fs.stat(targetPath).catch(() => null);
-  if (!st) return null;
-  const kind = await detectKind(targetPath, st.isDirectory());
+/** List a target's files, or null when the target doesn't exist. Memoised per scan session. */
+export function listMembers(targetPath: string): Promise<MemberListing | null> {
+  return memo(`members:${targetPath}`, async () => {
+    const info = await inspectTarget(targetPath);
+    if (!info.exists) return null;
+    const { kind } = info;
 
-  if (kind === "source-dir") {
-    const files = await walkSource(targetPath, { allFiles: true, maxFiles: MAX_DIR_FILES });
-    return {
-      kind,
-      members: files.map((f) => ({
-        name: path.relative(targetPath, f).split(path.sep).join("/"),
-        read: () => fs.readFile(f).catch(() => null),
-      })),
-    };
-  }
-
-  if (kind === "apk" || kind === "ipa" || kind === "zip") {
-    const zip = await openZip(targetPath);
-    return {
-      kind,
-      members: zip.entries
-        .filter((e) => !e.name.endsWith("/"))
-        .map((e) => ({ name: e.name, read: () => zip.readEntry(e) })),
-    };
-  }
-
-  if (kind === "pe" || kind === "macho" || kind === "elf") {
-    return {
-      kind,
-      members: [{ name: path.basename(targetPath), read: () => loadArtifact(targetPath).catch(() => null) }],
-    };
-  }
-  return { kind, members: [] };
+    if (kind === "source-dir") {
+      const files = await walkSource(targetPath, { allFiles: true, maxFiles: MAX_DIR_FILES });
+      return {
+        kind,
+        members: files.map((f) => ({
+          name: path.relative(targetPath, f).split(path.sep).join("/"),
+          read: () => fs.readFile(f).catch(() => null),
+        })),
+      };
+    }
+    if (isZipKind(kind)) {
+      const zip = await openZip(targetPath);
+      return {
+        kind,
+        members: zip.entries.filter((e) => !e.name.endsWith("/")).map((e) => ({ name: e.name, read: () => zip.readEntry(e) })),
+      };
+    }
+    if (isNativeKind(kind) || kind === "firmware") {
+      return { kind, members: [{ name: path.basename(targetPath), read: () => loadArtifact(targetPath).catch(() => null) }] };
+    }
+    return { kind, members: [] };
+  });
 }
 
 /** Members whose path matches `re`. */

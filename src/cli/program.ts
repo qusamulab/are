@@ -10,6 +10,8 @@ import { registerVerify } from "./commands/verify.js";
 import { registerMcp } from "./commands/mcp.js";
 import { registerMonitor } from "./commands/monitor.js";
 import { registerSetup } from "./commands/setup.js";
+import { registerDiff } from "./commands/diff.js";
+import { registerPinning } from "./commands/pinning.js";
 
 /** Build the `are` command tree (without parsing argv) so docs and tests can introspect it. */
 export function buildProgram(): Command {
@@ -28,6 +30,8 @@ export function buildProgram(): Command {
   registerProtect(program);
   registerInit(program);
   registerVerify(program);
+  registerPinning(program);
+  registerDiff(program);
   registerMcp(program);
   registerMonitor(program);
   registerSetup(program);

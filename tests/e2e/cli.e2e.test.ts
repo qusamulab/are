@@ -93,4 +93,67 @@ describe("CLI end to end", () => {
   it("monitor refuses a non-loopback bind without auth", () => {
     expect(are(["monitor", "-H", "0.0.0.0", "-P", "7993"]).code).toBe(2);
   });
+
+  it("diff compares saved reports and gates on regressions", async () => {
+    const dir = await app({ "Main.kt": "fun main() {}\n" });
+    const out = await app({});
+    expect(are(["diagnose", dir, "-p", "android", "--save-baseline", path.join(out, "before.json")]).code).toBe(0);
+    await writeFile(path.join(dir, "Root.kt"), 'val su = "/system/xbin/su" // RootBeer\n');
+    expect(are(["diagnose", dir, "-p", "android", "--save-baseline", path.join(out, "after.json")]).code).toBe(0);
+
+    const better = are(["diff", path.join(out, "before.json"), path.join(out, "after.json"), "--fail-on-regression"]);
+    expect(better.code).toBe(0);
+    expect(better.out).toMatch(/resolved \(\d+\)/);
+    const worse = are(["diff", path.join(out, "after.json"), path.join(out, "before.json"), "--fail-on-regression", "--json"]);
+    expect(worse.code).toBe(1);
+    expect(JSON.parse(worse.out).added.map((f: { id: string }) => f.id)).toContain("android.root-detection.missing");
+    expect(are(["diff", path.join(out, "before.json"), path.join(out, "missing.json")]).code).toBe(2);
+  });
+
+  it("pinning judges a capture and diagnose --capture adds the evidence", async () => {
+    const { makeFrames, makePcap, clientHello, serverHello, appData } = await import("../../src/test/builders.js");
+    const dir = await app({ "Main.kt": "fun main() {}\n" });
+    const cap = path.join(await app({}), "mitm.pcap");
+    await writeFile(
+      cap,
+      makePcap(
+        makeFrames([
+          {
+            client: ["10.0.2.15", 50000],
+            server: ["203.0.113.1", 443],
+            steps: [
+              { from: "c", data: clientHello("api.example.com") },
+              { from: "s", data: Buffer.concat([serverHello({ tls13: true }), appData(800)]) },
+              { from: "c", data: Buffer.concat([appData(53), appData(200)]) },
+            ],
+          },
+        ]),
+      ),
+    );
+    const p = are(["pinning", cap, "--fail-on-bypass"]);
+    expect(p.code).toBe(1);
+    expect(p.out).toContain("BYPASSED");
+    expect(are(["pinning", cap, "--host", "other.example.com", "--fail-on-bypass"]).code).toBe(0);
+    const d = are(["diagnose", dir, "-p", "android", "--capture", cap, "--json"]);
+    expect(JSON.parse(d.out).findings.map((f: { id: string }) => f.id)).toContain("android.ssl-pinning.capture-bypassed");
+    expect(are(["pinning", path.join(dir, "Main.kt")]).code).toBe(2);
+  });
+
+  it("auto-detects HarmonyOS packages and firmware images", async () => {
+    const { makeZip } = await import("../../src/test/builders.js");
+    const dir = await app({});
+    const hap = path.join(dir, "entry.hap");
+    await writeFile(hap, makeZip([{ name: "module.json", data: Buffer.from(JSON.stringify({ app: { debug: true }, module: { name: "entry" } })) }]));
+    const h = JSON.parse(are(["diagnose", hap, "--json"]).out);
+    expect(h.target).toMatchObject({ platform: "harmonyos", kind: "hap" });
+    expect(h.findings.map((f: { id: string }) => f.id)).toContain("harmonyos.app-config.debug");
+
+    const fw = path.join(dir, "fw.bin");
+    await writeFile(fw, Buffer.from("root::0:0:root:/root:/bin/sh\n".repeat(400)));
+    const f = JSON.parse(are(["diagnose", fw, "--json"]).out);
+    expect(f.target).toMatchObject({ platform: "embedded", kind: "firmware" });
+    expect(f.findings.map((x: { id: string }) => x.id)).toEqual(
+      expect.arrayContaining(["embedded.firmware-encryption.plaintext", "embedded.debug-surface.empty-password"]),
+    );
+  });
 });

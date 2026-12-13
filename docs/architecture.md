@@ -2,15 +2,16 @@
 
 ```
 src/
-  core/       types, registry, version            — the vocabulary; imports nothing
-  formats/    container & binary parsers          — zip/APK/IPA, AXML, DEX, ELF/Mach-O/PE, asar, wasm, .NET
+  core/       types, finding kit, registry, version — the vocabulary; imports nothing
+  formats/    container & binary parsers          — zip, magic, strings, APK/IPA/HAP, AXML, DEX, ELF/Mach-O/PE,
+                                                    asar, wasm, .NET, JSON5, HarmonyOS config, firmware, pcap, TLS
   analysis/   content analysers                   — secrets (redacted), CSP
-  ci/         config, gate, plugins, init, report — everything CI-facing
-  engine/     target resolution, scanning, diagnose
+  ci/         config, project, gate, diff, plugins, init, report — everything CI-facing
+  engine/     target resolution, scan sessions, walking, units, members, presence factory, diagnose
   toolbelt/   catalog of external hardening tools, linked to module ids
   monitor/    events, auth/signing, severity+anomalies, forwarding, dashboard
   protect/    module selection + run, WIRING.md
-  verify/     recoverability metrics, optional jadx adversary
+  verify/     recoverability metrics, optional jadx adversary, capture-based pinning evidence
   modules/    the defense modules, by platform (+ kit.ts helper, index.ts registry)
   mcp/        MCP server (stdio)
   cli/        main.ts + commands/* (one file per command) + shared.ts
@@ -31,10 +32,27 @@ A layer may import only the layers below it. Enforced by `src/architecture.test.
 | mcp | core, ci, engine, modules, monitor, protect, toolbelt, verify |
 | cli | everything |
 
-`cli` and `mcp` are thin front ends over the same functions (`diagnose`,
-`runProtect`, `measureRecoverability`), so they behave identically.
+`cli` and `mcp` are thin front ends over the same functions (`loadProject`,
+`diagnose`, `runProtect`, `measureRecoverability`, `analyzeCapture`,
+`compareReports`), so they behave identically.
+
+## Single sources of truth
+- Platforms and severities: `PLATFORMS` / `SEVERITIES` in `core/types.ts` (CLI flags, config, plugins, MCP schemas and the monitor validate against them).
+- Finding shape: `findingKit(moduleId, platform, threats)` in `core/finding.ts` builds ids, the standard `target-missing` / `needs-source` / `needs-artifact` notices, and binds platform/threats once per module.
+- "What is this path?": `inspectTarget()` (`engine/target.ts`); magic-byte sniffing in `formats/magic.ts`.
+
+## Scan sessions
+`diagnose()` runs every module inside `withScanSession()` (`engine/session.ts`,
+AsyncLocalStorage). Within a session `inspectTarget`, `loadTargetUnits`,
+`scanSource` and `listMembers` are memoised, so a 50-module run reads, unzips and
+string-extracts the target once; the ZIP inflation budget counts each entry only
+on its first read. The session also carries the run's excluded paths (reports and
+baselines it writes/reads), replacing what used to be process-global state.
+Outside a session nothing is cached, so module code — including plugins written
+against `diagnose(target)` — needs no new parameter.
 
 ## Adding things
-- **A module:** a file in `modules/<platform>/`, registered in `modules/index.ts`. Presence checks use `presenceModule`; runtime/packaging checks use `runtimeModule` (`modules/kit.ts`). Add a test and, if a tool fixes it, a toolbelt entry listing the module id (a test checks ids exist).
+- **A module:** a file in `modules/<platform>/`, added to `BUILTIN_MODULES` in `modules/index.ts`. Presence checks use `presenceModule`; runtime/packaging checks use `runtimeModule` (`modules/kit.ts`); anything else builds findings with `findingKit` and a fixed `protect` with `emitProtect`. Add a test and, if a tool fixes it, a toolbelt entry listing the module id (a test checks ids exist). Then `npm run docs:gen`.
+- **A platform:** add it to `PLATFORMS` (and `NATIVE_PLATFORMS` if it ships machine code) in `core/types.ts`; map its artifact kind in `formats/artifact.ts` (`EXT_KIND`, `platformForKind`, member filters).
 - **A command:** `cli/commands/<name>.ts` exporting `register<Name>(program)`, wired in `cli/main.ts`.
 - **A format parser:** `formats/`, pure functions over `Buffer`; build a fixture in `test/builders.ts`.

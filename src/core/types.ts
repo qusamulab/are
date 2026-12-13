@@ -6,17 +6,56 @@
  * how exposed it is to a given class of RE tooling, and can emit hardening for it.
  */
 
-/** Platforms a defense module can target. `common` = runtime defenses that apply everywhere. */
-export type Platform =
-  | "android"
-  | "ios"
-  | "windows"
-  | "macos"
-  | "web"
-  | "common";
+/**
+ * Every platform ARE knows, in display order. `common` = runtime defenses that
+ * apply everywhere. This is the single source of truth: CLI flags, config,
+ * plugins, MCP schemas and the monitor all validate against it.
+ */
+export const PLATFORMS = [
+  "android",
+  "ios",
+  "harmonyos",
+  "macos",
+  "windows",
+  "web",
+  "embedded",
+  "common",
+] as const;
 
-/** Severity of a diagnosis finding, ordered from least to most urgent. */
-export type Severity = "info" | "low" | "medium" | "high" | "critical";
+/** Platforms a defense module can target. */
+export type Platform = (typeof PLATFORMS)[number];
+
+export function isPlatform(v: unknown): v is Platform {
+  return typeof v === "string" && (PLATFORMS as readonly string[]).includes(v);
+}
+
+/** Platforms whose artifacts are (or embed) native machine code. */
+export const NATIVE_PLATFORMS: ReadonlySet<Platform> = new Set<Platform>([
+  "android",
+  "ios",
+  "harmonyos",
+  "macos",
+  "windows",
+]);
+
+/** Severities ordered from least to most urgent. */
+export const SEVERITIES = ["info", "low", "medium", "high", "critical"] as const;
+
+/** Severity of a diagnosis finding. */
+export type Severity = (typeof SEVERITIES)[number];
+
+export function isSeverity(v: unknown): v is Severity {
+  return typeof v === "string" && (SEVERITIES as readonly string[]).includes(v);
+}
+
+/** Rank of a severity (0 = info … 4 = critical). */
+export function severityRank(s: Severity): number {
+  return SEVERITIES.indexOf(s);
+}
+
+export function severityAtLeast(sev: Severity, min: Severity): boolean {
+  return severityRank(sev) >= severityRank(min);
+}
 
 /** Numeric weight used when scoring a report. Higher = worse. */
 export const SEVERITY_WEIGHT: Record<Severity, number> = {

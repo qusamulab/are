@@ -1,3 +1,4 @@
+import { findingKit } from "../../core/finding.js";
 import { emitFiles, loadTargetUnits, SOURCE_EXTENSIONS } from "../../engine/scan.js";
 import { findSecrets, type SecretClass } from "../../analysis/secrets.js";
 import type {
@@ -123,7 +124,7 @@ export const commonSecretLeak: DefenseModule = {
     });
     const platform = target.platform;
     if (loaded.kind === "missing") {
-      return [{ id: `${ID}.target-missing`, title: "Target path not found", platform, severity: "info", description: `Could not read target at ${target.path}.`, threats: THREATS }];
+      return [findingKit(ID, platform, THREATS).targetMissing(target.path)];
     }
     if (!loaded.scannable) {
       return [

@@ -1,6 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import type { Platform, Severity } from "../core/types.js";
+import { PLATFORMS, SEVERITIES, isPlatform, isSeverity, type Platform, type Severity } from "../core/types.js";
 
 /**
  * `are.config.json` + `.areignore`.
@@ -13,8 +13,8 @@ import type { Platform, Severity } from "../core/types.js";
 export const CONFIG_FILE = "are.config.json";
 export const IGNORE_FILE = ".areignore";
 
-const PLATFORMS: Platform[] = ["android", "ios", "windows", "macos", "web", "common"];
-export const SEVERITIES: Severity[] = ["info", "low", "medium", "high", "critical"];
+/** Re-exported for existing importers; defined in core. */
+export { SEVERITIES };
 
 export interface AreConfig {
   /** Default platform when it can't be auto-detected. */
@@ -47,10 +47,10 @@ export function validateConfig(raw: unknown, source = CONFIG_FILE): AreConfig {
   const o = raw as Record<string, unknown>;
   const cfg: AreConfig = {};
   if (o.platform !== undefined) {
-    if (!PLATFORMS.includes(o.platform as Platform)) {
+    if (!isPlatform(o.platform)) {
       throw new ConfigError(`${source}: "platform" must be one of ${PLATFORMS.join(", ")}`);
     }
-    cfg.platform = o.platform as Platform;
+    cfg.platform = o.platform;
   }
   if (o.modules !== undefined) {
     const m = o.modules as Record<string, unknown>;
@@ -64,10 +64,10 @@ export function validateConfig(raw: unknown, source = CONFIG_FILE): AreConfig {
     cfg.ignore = o.ignore;
   }
   if (o.failOn !== undefined) {
-    if (!SEVERITIES.includes(o.failOn as Severity)) {
+    if (!isSeverity(o.failOn)) {
       throw new ConfigError(`${source}: "failOn" must be one of ${SEVERITIES.join(", ")}`);
     }
-    cfg.failOn = o.failOn as Severity;
+    cfg.failOn = o.failOn;
   }
   if (o.maxScore !== undefined) {
     if (typeof o.maxScore !== "number" || o.maxScore < 0) throw new ConfigError(`${source}: "maxScore" must be a non-negative number`);
@@ -167,8 +167,6 @@ export function matchesAny(id: string, patterns: string[] | undefined): boolean 
 }
 
 export function parseSeverity(v: string): Severity {
-  if (!SEVERITIES.includes(v as Severity)) {
-    throw new ConfigError(`unknown severity "${v}" (use ${SEVERITIES.join(", ")})`);
-  }
-  return v as Severity;
+  if (!isSeverity(v)) throw new ConfigError(`unknown severity "${v}" (use ${SEVERITIES.join(", ")})`);
+  return v;
 }

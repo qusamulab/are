@@ -1,3 +1,4 @@
+import { findingKit } from "../../core/finding.js";
 import { extractPolicies, evaluatePolicy } from "../../analysis/csp.js";
 import { loadTargetUnits } from "../../engine/scan.js";
 import type { DefenseModule, Finding, Target } from "../../core/types.js";
@@ -31,7 +32,7 @@ export const webCspCheck: DefenseModule = {
   async diagnose(target: Target): Promise<Finding[]> {
     const loaded = await loadTargetUnits(target, { extensions: EXTENSIONS, includeName: (n) => CONFIG_NAMES.has(n) });
     if (loaded.kind === "missing") {
-      return [{ id: `${ID}.target-missing`, title: "Target path not found", platform: "web", severity: "info", description: `Could not read target at ${target.path}.`, threats: THREATS }];
+      return [findingKit(ID, "web", THREATS).targetMissing(target.path)];
     }
     if (!loaded.scannable) {
       return [{ id: `${ID}.unsupported-target`, title: "Target could not be inspected", platform: "web", severity: "info", description: loaded.hint ?? "Point ARE at the web app source or build output.", threats: THREATS }];

@@ -1,13 +1,14 @@
+import { findingKit } from "../../core/finding.js";
 import { findMembers, listMembers, readText } from "../../engine/members.js";
 import { emitFiles } from "../../engine/scan.js";
 import type {
   DefenseModule,
   Finding,
-  Platform,
   ProtectOptions,
   ProtectResult,
   Target,
 } from "../../core/types.js";
+import { NATIVE_PLATFORMS } from "../../core/types.js";
 
 /**
  * Common — Flutter exposure.
@@ -24,7 +25,6 @@ import type {
 
 const ID = "common.flutter-exposure";
 const THREATS = ["reFlutter", "Blutter", "Doldrums", "Frida", "static analysis"];
-const NATIVE = new Set<Platform>(["android", "ios", "macos", "windows"]);
 
 const GUIDE = `# Flutter hardening (emitted by ARE)
 
@@ -62,14 +62,14 @@ export const commonFlutterExposure: DefenseModule = {
   threats: THREATS,
 
   appliesTo(target: Target): boolean {
-    return NATIVE.has(target.platform);
+    return NATIVE_PLATFORMS.has(target.platform);
   },
 
   async diagnose(target: Target): Promise<Finding[]> {
     const platform = target.platform;
     const listing = await listMembers(target.path);
     if (!listing) {
-      return [{ id: `${ID}.target-missing`, title: "Target path not found", platform, severity: "info", description: `Could not read target at ${target.path}.`, threats: THREATS }];
+      return [findingKit(ID, platform, THREATS).targetMissing(target.path)];
     }
     const findings: Finding[] = [];
 

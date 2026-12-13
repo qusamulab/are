@@ -20,6 +20,22 @@ are diagnose ./app.apk --baseline baseline.json --fail-on medium              # 
 Keep the baseline **outside** the scanned tree or rely on ARE skipping its own
 files (`are.config.json`, `.areignore`, `*.sarif`, declared outputs).
 
+## Comparing two runs: `are diff`
+```bash
+are diff main.json pr.json                                   # new / worsened / resolved / improved + score delta
+are diff main.json pr.json --markdown "$GITHUB_STEP_SUMMARY" # PR summary
+are diff main.json pr.json --fail-on-regression --fail-on medium   # exit 1 on new/worsened findings ≥ medium
+```
+It uses the same comparison as `--baseline`: info-level confirmations are never
+"new", and a finding whose severity rises counts as worsened.
+
+## Pinning evidence in CI
+If your device-test stage records a proxied session, gate on it too:
+```bash
+are pinning mitm.pcap --fail-on-bypass
+are diagnose app.apk --capture mitm.pcap --fail-on high   # a bypass is a high finding
+```
+
 ## `are.config.json`
 ```json
 {

@@ -476,6 +476,62 @@ export const TOOLBELT: ExternalTool[] = [
     counters: ["gdsdecomp", "pck extractors"],
     modules: ["common.godot-exposure"],
   },
+
+  // ── HarmonyOS ─────────────────────────────────────────────────────────────
+  {
+    key: "arkguard",
+    name: "ArkGuard (built into hvigor)",
+    repo: "https://developer.huawei.com/consumer/en/doc/harmonyos-guides/source-obfuscation",
+    summary:
+      "HarmonyOS's own ArkTS obfuscator, run by the build: renames local, property, top-level, file and export names in the .abc. Enable per release build option and opt into the wider scopes.",
+    stage: "protect",
+    vendor: "platform",
+    free: true,
+    platforms: ["harmonyos"],
+    counters: ["abc decompilers", "ark_disasm", "static analysis"],
+    modules: ["harmonyos.arkguard-obfuscation"],
+  },
+
+  // ── embedded ──────────────────────────────────────────────────────────────
+  {
+    key: "mcuboot",
+    name: "MCUboot",
+    repo: "https://github.com/mcu-tools/mcuboot",
+    summary:
+      "Secure bootloader for MCUs (Zephyr, nRF Connect, Mbed, …): signed and optionally encrypted images, anti-rollback, swap-based updates. `imgtool` signs and encrypts.",
+    stage: "protect",
+    vendor: "third-party",
+    free: true,
+    platforms: ["embedded"],
+    counters: ["firmware patching", "binwalk", "downgrade attacks"],
+    modules: ["embedded.secure-boot", "embedded.firmware-encryption"],
+  },
+  {
+    key: "esp-secure-boot",
+    name: "ESP-IDF Secure Boot v2 & Flash Encryption",
+    repo: "https://docs.espressif.com/projects/esp-idf/en/stable/esp32/security/security-features-enablement-workflows.html",
+    summary:
+      "Espressif's eFuse-anchored verified boot and transparent flash encryption, plus JTAG/ROM-download disable fuses for production.",
+    stage: "protect",
+    vendor: "platform",
+    free: true,
+    platforms: ["embedded"],
+    counters: ["flash dump", "JTAG", "firmware patching"],
+    modules: ["embedded.secure-boot", "embedded.firmware-encryption", "embedded.debug-port-lockdown"],
+  },
+  {
+    key: "unblob",
+    name: "unblob",
+    repo: "https://github.com/onekey-sec/unblob",
+    summary:
+      "Firmware extraction suite (the modern binwalk -e). Run it on your own release image: whatever it carves out, an attacker gets too.",
+    stage: "diagnose",
+    vendor: "third-party",
+    free: true,
+    platforms: ["embedded"],
+    counters: ["binwalk", "firmware extraction"],
+    modules: ["embedded.firmware-encryption", "embedded.debug-surface"],
+  },
 ];
 
 /** Tools that apply to a platform (including `common` tools), optionally by stage. */

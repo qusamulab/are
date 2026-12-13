@@ -349,3 +349,203 @@ export function makeAsar(files: Record<string, string>): Buffer {
   head.writeUInt32LE(json.length, 12);
   return Buffer.concat([head, json, Buffer.alloc(pad), ...blobs]);
 }
+
+// ── TLS records & handshakes ───────────────────────────────────────────────
+
+/** A self-signed P-256 certificate with O=CN=mitmproxy (what an interception proxy presents). */
+export const MITM_CERT_DER = Buffer.from(
+  "MIICNTCCAdoCCQCfWTRD7tQjozAKBggqhkjOPQQDAjAoMRIwEAYDVQQKDAltaXRtcHJveHkxEjAQBgNVBAMMCW1pdG1wcm94eTAeFw0yNjEyMTMwNTEyMzhaFw0zNjEyMTAwNTEyMzhaMCgxEjAQBgNVBAoMCW1pdG1wcm94eTESMBAGA1UEAwwJbWl0bXByb3h5MIIBSzCCAQMGByqGSM49AgEwgfcCAQEwLAYHKoZIzj0BAQIhAP////8AAAABAAAAAAAAAAAAAAAA////////////////MFsEIP////8AAAABAAAAAAAAAAAAAAAA///////////////8BCBaxjXYqjqT57PrvVV2mIa8ZR0GsMxTsPY7zjw+J9JgSwMVAMSdNgiG5wSTamZ44ROdJreBn36QBEEEaxfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpZP40Li/hp/m47n60p8D54WK84zV2sxXs7LtkBoN79R9QIhAP////8AAAAA//////////+85vqtpxeehPO5ysL8YyVRAgEBA0IABJIZ5a/L4/qk0tHcOgb+RZiQdAmgGkiaL7l9j5eMN49cWw5lUYnQJD3oPwTGDlyJ5ckc/6Eazcklc2EFLnY76YIwCgYIKoZIzj0EAwIDSQAwRgIhAPUFpD49aSFy6Jct02V8YhG2i8fj5C2KqncSnl901/TVAiEAw8F1JSAHFwrTqwfjQa7Qs4+IW+FLJEon6VT/d2QvjAo=",
+  "base64",
+);
+
+export function tlsRecord(type: number, body: Buffer, version = 0x0303): Buffer {
+  const h = Buffer.alloc(5);
+  h[0] = type;
+  h.writeUInt16BE(version, 1);
+  h.writeUInt16BE(body.length, 3);
+  return Buffer.concat([h, body]);
+}
+
+function hsMsg(type: number, body: Buffer): Buffer {
+  const h = Buffer.alloc(4);
+  h[0] = type;
+  h.writeUIntBE(body.length, 1, 3);
+  return Buffer.concat([h, body]);
+}
+
+function ext(type: number, data: Buffer): Buffer {
+  const h = Buffer.alloc(4);
+  h.writeUInt16BE(type, 0);
+  h.writeUInt16BE(data.length, 2);
+  return Buffer.concat([h, data]);
+}
+
+function withLen16(b: Buffer): Buffer {
+  const h = Buffer.alloc(2);
+  h.writeUInt16BE(b.length);
+  return Buffer.concat([h, b]);
+}
+
+/** ClientHello handshake record with an SNI (and ALPN h2). */
+export function clientHello(sni?: string): Buffer {
+  const exts: Buffer[] = [];
+  if (sni) {
+    const name = Buffer.from(sni, "ascii");
+    const entry = Buffer.concat([Buffer.from([0]), withLen16(name)]);
+    exts.push(ext(0, withLen16(entry)));
+  }
+  const proto = Buffer.from("h2");
+  exts.push(ext(16, withLen16(Buffer.concat([Buffer.from([proto.length]), proto]))));
+  const body = Buffer.concat([
+    Buffer.from([0x03, 0x03]),
+    Buffer.alloc(32, 7),
+    Buffer.from([0]), // session id
+    Buffer.from([0x00, 0x02, 0x13, 0x01]), // cipher suites
+    Buffer.from([0x01, 0x00]), // compression
+    withLen16(Buffer.concat(exts)),
+  ]);
+  return tlsRecord(22, hsMsg(1, body), 0x0301);
+}
+
+/** ServerHello (TLS 1.3 via supported_versions, else 1.2), optionally followed by Certificate + ServerHelloDone (1.2). */
+export function serverHello(opts: { tls13: boolean; cert?: Buffer }): Buffer {
+  const exts = opts.tls13 ? withLen16(ext(43, Buffer.from([0x03, 0x04]))) : withLen16(Buffer.alloc(0));
+  const body = Buffer.concat([Buffer.from([0x03, 0x03]), Buffer.alloc(32, 9), Buffer.from([0]), Buffer.from([0x13, 0x01]), Buffer.from([0]), exts]);
+  const msgs = [hsMsg(2, body)];
+  if (!opts.tls13 && opts.cert) {
+    const one = Buffer.alloc(3);
+    one.writeUIntBE(opts.cert.length, 0, 3);
+    const list = Buffer.concat([one, opts.cert]);
+    const total = Buffer.alloc(3);
+    total.writeUIntBE(list.length, 0, 3);
+    msgs.push(hsMsg(11, Buffer.concat([total, list])));
+  }
+  if (!opts.tls13) msgs.push(hsMsg(14, Buffer.alloc(0)));
+  return tlsRecord(22, Buffer.concat(msgs));
+}
+
+export const appData = (n: number) => tlsRecord(23, Buffer.alloc(n, 0xab));
+export const ccs = () => tlsRecord(20, Buffer.from([1]));
+export const alert = (desc: number) => tlsRecord(21, Buffer.from([2, desc]));
+
+// ── pcap / pcapng (Ethernet / IPv4 / TCP) ──────────────────────────────────
+
+export interface PcapStep {
+  from: "c" | "s";
+  data?: Buffer;
+  /** TCP flags; defaults to PSH|ACK for data. */
+  flags?: number;
+  /** Send this segment's bytes again (retransmission) right after. */
+  retransmit?: boolean;
+}
+
+export interface PcapConn {
+  client: [string, number];
+  server: [string, number];
+  /** Prepend a SYN / SYN-ACK handshake. Default true. */
+  handshake?: boolean;
+  steps: PcapStep[];
+}
+
+const SYN = 0x02, ACK = 0x10, PSH = 0x08;
+
+function ipv4(a: string): Buffer {
+  return Buffer.from(a.split(".").map(Number));
+}
+
+function frame(src: [string, number], dst: [string, number], seq: number, flags: number, payload: Buffer): Buffer {
+  const tcp = Buffer.alloc(20);
+  tcp.writeUInt16BE(src[1], 0);
+  tcp.writeUInt16BE(dst[1], 2);
+  tcp.writeUInt32BE(seq >>> 0, 4);
+  tcp[12] = 5 << 4;
+  tcp[13] = flags;
+  tcp.writeUInt16BE(65535, 14);
+  const ip = Buffer.alloc(20);
+  ip[0] = 0x45;
+  ip.writeUInt16BE(20 + 20 + payload.length, 2);
+  ip[8] = 64;
+  ip[9] = 6;
+  ipv4(src[0]).copy(ip, 12);
+  ipv4(dst[0]).copy(ip, 16);
+  const eth = Buffer.alloc(14);
+  eth.writeUInt16BE(0x0800, 12);
+  return Buffer.concat([eth, ip, tcp, payload]);
+}
+
+/** Build the Ethernet frames of a set of TCP connections, in order. */
+export function makeFrames(conns: PcapConn[]): Buffer[] {
+  const out: Buffer[] = [];
+  for (const c of conns) {
+    let cs = 1000;
+    let ss = 900000;
+    if (c.handshake !== false) {
+      out.push(frame(c.client, c.server, cs, SYN, Buffer.alloc(0)));
+      out.push(frame(c.server, c.client, ss, SYN | ACK, Buffer.alloc(0)));
+      cs++;
+      ss++;
+    }
+    for (const st of c.steps) {
+      const [src, dst] = st.from === "c" ? [c.client, c.server] : [c.server, c.client];
+      const seq = st.from === "c" ? cs : ss;
+      const data = st.data ?? Buffer.alloc(0);
+      const flags = st.flags ?? (PSH | ACK);
+      out.push(frame(src, dst, seq, flags, data));
+      if (st.retransmit) out.push(frame(src, dst, seq, flags, data));
+      const adv = data.length + (flags & 0x01 ? 1 : 0);
+      if (st.from === "c") cs += adv;
+      else ss += adv;
+    }
+  }
+  return out;
+}
+
+/** Classic little-endian pcap (µs timestamps, Ethernet). */
+export function makePcap(frames: Buffer[]): Buffer {
+  const head = Buffer.alloc(24);
+  head.writeUInt32LE(0xa1b2c3d4, 0);
+  head.writeUInt16LE(2, 4);
+  head.writeUInt16LE(4, 6);
+  head.writeUInt32LE(65535, 16);
+  head.writeUInt32LE(1, 20);
+  const recs = frames.map((f, i) => {
+    const h = Buffer.alloc(16);
+    h.writeUInt32LE(1_700_000_000 + i, 0);
+    h.writeUInt32LE(f.length, 8);
+    h.writeUInt32LE(f.length, 12);
+    return Buffer.concat([h, f]);
+  });
+  return Buffer.concat([head, ...recs]);
+}
+
+/** pcapng: SHB + one Ethernet IDB + an EPB per frame. */
+export function makePcapng(frames: Buffer[]): Buffer {
+  const block = (type: number, body: Buffer) => {
+    const pad = (4 - (body.length % 4)) % 4;
+    const len = 12 + body.length + pad;
+    const b = Buffer.alloc(len);
+    b.writeUInt32LE(type, 0);
+    b.writeUInt32LE(len, 4);
+    body.copy(b, 8);
+    b.writeUInt32LE(len, len - 4);
+    return b;
+  };
+  const shb = Buffer.alloc(16);
+  shb.writeUInt32LE(0x1a2b3c4d, 0);
+  shb.writeUInt16LE(1, 4);
+  shb.writeBigInt64LE(-1n, 8);
+  const idb = Buffer.alloc(8);
+  idb.writeUInt16LE(1, 0);
+  idb.writeUInt32LE(65535, 4);
+  const epbs = frames.map((f, i) => {
+    const h = Buffer.alloc(20);
+    const ts = BigInt(1_700_000_000 + i) * 1_000_000n;
+    h.writeUInt32LE(0, 0);
+    h.writeUInt32LE(Number(ts >> 32n), 4);
+    h.writeUInt32LE(Number(ts & 0xffffffffn), 8);
+    h.writeUInt32LE(f.length, 12);
+    h.writeUInt32LE(f.length, 16);
+    return block(6, Buffer.concat([h, f]));
+  });
+  return Buffer.concat([block(0x0a0d0d0a, shb), block(1, idb), ...epbs]);
+}

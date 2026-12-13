@@ -50,7 +50,7 @@ export const commonHookDetection = presenceModule({
   description:
     "Checks for (and documents) inline-hook / PLT-GOT / IAT integrity detection against Frida/Substrate/Xposed.",
   threats: ["Frida", "Substrate", "Xposed", "inline hooks", "PLT/GOT rewrite"],
-  excludePlatforms: ["web"],
+  excludePlatforms: ["web", "embedded"],
   indicators: [
     "/proc/self/maps",
     "prologue",

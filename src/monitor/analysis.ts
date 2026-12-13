@@ -1,7 +1,5 @@
-import type { Severity } from "../core/types.js";
+import { SEVERITIES, type Severity } from "../core/types.js";
 import type { ThreatEvent } from "./events.js";
-
-const SEV_ORDER: Severity[] = ["info", "low", "medium", "high", "critical"];
 
 /** Severity of a single event: by what fired, raised a level for multi-signal hits. */
 export function eventSeverity(e: ThreatEvent): Severity {
@@ -10,7 +8,7 @@ export function eventSeverity(e: ThreatEvent): Severity {
   if (/root|jailbreak|emulator|simulator|automation|webdriver/.test(id)) level = 2;
   if (/frida|hook|xposed|substrate|debugger|inject|repackag|tamper|signature|integrity/.test(id)) level = 3;
   if (e.indicators.length >= 3) level += 1;
-  return SEV_ORDER[Math.min(level, 4)];
+  return SEVERITIES[Math.min(level, SEVERITIES.length - 1)];
 }
 
 export interface Anomaly {

@@ -1,3 +1,4 @@
+import { findingKit } from "../../core/finding.js";
 import { emitFiles, loadTargetUnits, SOURCE_EXTENSIONS } from "../../engine/scan.js";
 import type {
   DefenseModule,
@@ -67,7 +68,7 @@ export const androidSslPinning: DefenseModule = {
   async diagnose(target: Target): Promise<Finding[]> {
     const loaded = await loadTargetUnits(target, { extensions: new Set([...SOURCE_EXTENSIONS, ".xml"]) });
     if (loaded.kind === "missing") {
-      return [{ id: `${ID}.target-missing`, title: "Target path not found", platform: "android", severity: "info", description: `Could not read target at ${target.path}.`, threats: THREATS }];
+      return [findingKit(ID, "android", THREATS).targetMissing(target.path)];
     }
     if (!loaded.scannable) {
       return [{ id: `${ID}.unsupported-target`, title: "Target could not be inspected", platform: "android", severity: "info", description: loaded.hint ?? "Point ARE at the app source or a .apk.", threats: THREATS }];

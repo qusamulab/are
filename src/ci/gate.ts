@@ -1,16 +1,12 @@
-import type { Finding, Report, Severity } from "../core/types.js";
-import { SEVERITY_WEIGHT } from "../core/types.js";
+import { SEVERITY_WEIGHT, severityAtLeast, type Finding, type Report, type Severity } from "../core/types.js";
 
 /**
  * CI gate. Decides pass/fail from a report, optionally relative to a baseline
  * report so a legacy app with known gaps can still gate on *regressions*.
  */
 
-const ORDER: Severity[] = ["info", "low", "medium", "high", "critical"];
-
-export function severityAtLeast(sev: Severity, min: Severity): boolean {
-  return ORDER.indexOf(sev) >= ORDER.indexOf(min);
-}
+/** Re-exported for existing importers; defined in core. */
+export { severityAtLeast };
 
 export interface GateOptions {
   failOn?: Severity;
@@ -28,6 +24,8 @@ export interface BaselineDiff {
   unchanged: Finding[];
   /** Same id, but now worse than in the baseline. */
   worsened: Finding[];
+  /** Same id, but now less severe than in the baseline. */
+  improved: Finding[];
   scoreDelta: number;
 }
 
@@ -48,12 +46,15 @@ export function diffReports(current: Report, baseline: Report): BaselineDiff {
   const added: Finding[] = [];
   const unchanged: Finding[] = [];
   const worsened: Finding[] = [];
+  const improved: Finding[] = [];
   for (const f of current.findings) {
     const prev = baseById.get(f.id);
     if (!prev) {
       if (actionable(f)) added.push(f);
     } else if (SEVERITY_WEIGHT[f.severity] > SEVERITY_WEIGHT[prev.severity]) {
       worsened.push(f);
+    } else if (SEVERITY_WEIGHT[f.severity] < SEVERITY_WEIGHT[prev.severity]) {
+      improved.push(f);
     } else {
       unchanged.push(f);
     }
@@ -64,6 +65,7 @@ export function diffReports(current: Report, baseline: Report): BaselineDiff {
     resolved,
     unchanged,
     worsened,
+    improved,
     scoreDelta: current.exposureScore - baseline.exposureScore,
   };
 }
@@ -103,17 +105,24 @@ export function evaluateGate(report: Report, opts: GateOptions): GateResult {
   return { passed: reasons.length === 0, reasons, diff };
 }
 
-/** Parse a saved report, validating just enough to trust it as a baseline. */
-export function parseBaseline(text: string): Report {
+/** Parse a saved report (`are diagnose --json`), validating just enough to trust it. */
+export function parseReport(text: string, what = "report"): Report {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
   } catch {
-    throw new Error("baseline is not valid JSON");
+    throw new ReportFileError(`${what} is not valid JSON`);
   }
   const r = raw as Partial<Report>;
   if (!r || !Array.isArray(r.findings) || typeof r.exposureScore !== "number") {
-    throw new Error("baseline is not an ARE report (expected findings[] and exposureScore)");
+    throw new ReportFileError(`${what} is not an ARE report (expected findings[] and exposureScore)`);
   }
   return r as Report;
 }
+
+/** Parse a saved report used as a baseline. */
+export function parseBaseline(text: string): Report {
+  return parseReport(text, "baseline");
+}
+
+export class ReportFileError extends Error {}

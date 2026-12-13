@@ -1,5 +1,5 @@
-import { promises as fs } from "node:fs";
-import { detectKind, openZip } from "../../formats/artifact.js";
+import { openZip } from "../../formats/artifact.js";
+import { inspectTarget } from "../../engine/scan.js";
 import { signingSchemes } from "../../formats/apk.js";
 import type { DefenseModule, Finding, Target } from "../../core/types.js";
 
@@ -30,9 +30,8 @@ export const androidSigningScheme: DefenseModule = {
   },
 
   async diagnose(target: Target): Promise<Finding[]> {
-    const st = await fs.stat(target.path).catch(() => null);
-    const kind = st ? await detectKind(target.path, st.isDirectory()) : "unknown";
-    if (kind !== "apk" && kind !== "zip") {
+    const t = await inspectTarget(target.path);
+    if (!t.exists || (t.kind !== "apk" && t.kind !== "zip")) {
       return [
         {
           id: `${ID}.needs-apk`,

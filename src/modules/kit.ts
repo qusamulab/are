@@ -1,6 +1,9 @@
 import { listMembers, type MemberListing } from "../engine/members.js";
 import { emitFiles } from "../engine/scan.js";
+import { findingKit, type FindingSpec } from "../core/finding.js";
 import type { DefenseModule, Finding, Platform, ProtectOptions, ProtectResult, Target } from "../core/types.js";
+
+export { isNativeBinary } from "../formats/magic.js";
 
 /**
  * Kit for runtime/packaging-specific modules: they all (1) list the target's
@@ -8,14 +11,8 @@ import type { DefenseModule, Finding, Platform, ProtectOptions, ProtectResult, T
  * guide on `protect`. This keeps each module to its detection logic.
  */
 
-export interface FindingInput {
-  suffix: string;
-  title: string;
-  severity: Finding["severity"];
-  description: string;
-  evidence?: string[];
-  remediation?: string;
-}
+/** What a runtime module's `detect` returns: a finding minus the bound id/platform/threats. */
+export type FindingInput = Omit<FindingSpec, "threats">;
 
 export interface RuntimeModuleConfig {
   id: string;
@@ -37,21 +34,11 @@ export function runtimeModule(c: RuntimeModuleConfig): DefenseModule {
     threats: c.threats,
     appliesTo: (t: Target) => platforms.has(t.platform),
     async diagnose(target: Target): Promise<Finding[]> {
+      const kit = findingKit(c.id, target.platform, c.threats);
       const listing = await listMembers(target.path);
-      const base = { platform: target.platform, threats: c.threats };
-      if (!listing) {
-        return [{ ...base, id: `${c.id}.target-missing`, title: "Target path not found", severity: "info", description: `Could not read target at ${target.path}.` }];
-      }
+      if (!listing) return [kit.targetMissing(target.path)];
       const found = await c.detect(listing, target);
-      return found.map((f) => ({
-        ...base,
-        id: `${c.id}.${f.suffix}`,
-        title: f.title,
-        severity: f.severity,
-        description: f.description,
-        evidence: f.evidence?.slice(0, 8),
-        remediation: f.remediation,
-      }));
+      return found.map((f) => kit.make({ ...f, evidence: f.evidence?.slice(0, 8) }));
     },
     async protect(_t: Target, options: ProtectOptions): Promise<ProtectResult> {
       const written = await emitFiles(options, c.guide.dir, { [c.guide.file]: c.guide.text });
@@ -60,17 +47,10 @@ export function runtimeModule(c: RuntimeModuleConfig): DefenseModule {
   };
 }
 
-/** Read up to `limit` bytes... whole member, but only when small enough to be worth it. */
+/** Read a whole member, but only when it is small enough to be worth it. */
 export async function readCapped(m: { read(): Promise<Buffer | null> }, maxBytes = 256 * 1024 * 1024): Promise<Buffer | null> {
   const b = await m.read();
   return b && b.length <= maxBytes ? b : null;
-}
-
-/** True for ELF / Mach-O / PE magic. */
-export function isNativeBinary(b: Buffer): boolean {
-  if (b.length < 4) return false;
-  const m = b.readUInt32BE(0);
-  return b[0] === 0x4d && b[1] === 0x5a ? true : m === 0x7f454c46 || m === 0xfeedface || m === 0xfeedfacf || m === 0xcefaedfe || m === 0xcffaedfe || m === 0xcafebabe;
 }
 
 /** Names worth opening as native binaries: no extension, or an executable/library extension. */

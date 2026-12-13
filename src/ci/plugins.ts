@@ -1,7 +1,7 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { ModuleRegistry } from "../core/registry.js";
-import type { DefenseModule } from "../core/types.js";
+import { isPlatform, type DefenseModule } from "../core/types.js";
 
 /**
  * Plugin API. A plugin is an ES module (`.mjs`/`.js`) that exports either
@@ -12,8 +12,6 @@ import type { DefenseModule } from "../core/types.js";
  * Plugins run with full privileges, exactly like any code you `import`; only
  * list plugins you trust in `are.config.json`.
  */
-
-const PLATFORMS = new Set(["android", "ios", "windows", "macos", "web", "common"]);
 
 export class PluginError extends Error {}
 
@@ -26,7 +24,7 @@ export function assertModule(m: unknown, source: string): asserts m is DefenseMo
   if (!o || typeof o !== "object") return bad("not an object");
   if (typeof o.id !== "string" || !/^[a-z0-9]+\.[a-z0-9.-]+$/.test(o.id)) return bad('id must look like "platform.name"');
   if (typeof o.name !== "string" || !o.name) return bad("name is required");
-  if (typeof o.platform !== "string" || !PLATFORMS.has(o.platform)) return bad("platform is invalid");
+  if (!isPlatform(o.platform)) return bad("platform is invalid");
   if (typeof o.description !== "string") return bad("description is required");
   if (!Array.isArray(o.threats)) return bad("threats must be an array");
   if (typeof o.appliesTo !== "function") return bad("appliesTo() is required");
@@ -60,7 +58,8 @@ export async function loadPlugins(
       throw new PluginError(`cannot load plugin ${file}: ${(e as Error).message}`);
     }
     for (const m of await modulesFrom(ns, file)) {
-      registry.register(m); // throws on duplicate ids
+      // The same file loaded twice yields the same objects (ESM cache): not a clash.
+      if (registry.get(m.id) !== m) registry.register(m); // throws on duplicate ids
       registered.push(m.id);
     }
   }

@@ -13,9 +13,11 @@ npx -y are mcp --root /path/to/projects              # confine every path the ag
 | tool | what it does | writes files? |
 |---|---|---|
 | `are_list_modules` | modules, threats, protect-capable | no |
-| `are_diagnose` | schema-versioned report; optional `failOn` gate verdict | no |
+| `are_diagnose` | schema-versioned report; optional `failOn` gate verdict and `capture` pinning evidence | no |
 | `are_verify` | recoverability metrics, optional before/after comparison | no |
 | `are_protect` | emit hardening + `WIRING.md` | **only with `dryRun:false`** |
+| `are_pinning` | per-host pinning verdicts from a pcap/pcapng | no |
+| `are_diff` | compare two saved reports (new / worsened / resolved / improved) | no |
 | `are_tools` | recommended external tools by platform/module | no |
 | `are_monitor_report` | summarise a saved monitor capture | no |
 

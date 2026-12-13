@@ -1,11 +1,4 @@
-import { emitFiles, scanTarget, scannedLabel } from "../../engine/scan.js";
-import type {
-  DefenseModule,
-  Finding,
-  ProtectOptions,
-  ProtectResult,
-  Target,
-} from "../../core/types.js";
+import { presenceModule } from "../../engine/scan.js";
 
 /**
  * Android — Frida detection.
@@ -96,98 +89,30 @@ int are_frida_scan(void) {
 }
 `;
 
-export const androidFridaDetection: DefenseModule = {
+export const androidFridaDetection = presenceModule({
   id: "android.frida-detection",
   name: "Android Frida detection",
   platform: "android",
-  description:
-    "Detects the presence (or absence) of Frida-detection logic and emits Kotlin + native checks.",
+  description: "Detects the presence (or absence) of Frida-detection logic and emits Kotlin + native checks.",
   threats: ["Frida", "dynamic instrumentation", "runtime hooking"],
-
-  appliesTo(target: Target): boolean {
-    return target.platform === "android";
+  indicators: DETECTION_INDICATORS,
+  missingSeverity: "high",
+  missingTitle: "No Frida detection found",
+  missingDescription:
+    "No Frida-detection indicators were found. Frida can attach and hook the app with no resistance, making runtime analysis and tampering straightforward.",
+  presentTitle: "Frida detection indicators present",
+  presentDescription:
+    "Found references that look like Frida-detection logic. Verify they run early, repeat at runtime, and report to the server rather than only acting locally.",
+  nonDirHint: "Point ARE at the app's source directory or a .apk/.aab artifact.",
+  emit: {
+    subdir: ["android", "frida-detection"],
+    files: { "FridaDetection.kt": KOTLIN_SNIPPET, "are_frida_detect.c": NATIVE_SNIPPET },
+    summary: "Emitted Kotlin and native (JNI) Frida-detection snippets. Wire both into app start and a periodic check.",
+    manualSteps: [
+      "Call FridaDetection.check() on app launch and periodically (e.g. every 30s on a background thread).",
+      "Build are_frida_detect.c into your existing native library and call are_frida_scan() from JNI_OnLoad.",
+      "Send any hit to your server and make the trust decision there — do not rely on a local-only response.",
+      "Obfuscate these checks (R8/ProGuard + string encryption) so they are not trivially located and patched out.",
+    ],
   },
-
-  async diagnose(target: Target): Promise<Finding[]> {
-    const scan = await scanTarget(target, DETECTION_INDICATORS);
-
-    if (scan.kind === "missing") {
-      return [
-        {
-          id: "android.frida-detection.target-missing",
-          title: "Target path not found",
-          platform: "android",
-          severity: "info",
-          description: `Could not read target at ${target.path}.`,
-          threats: this.threats,
-        },
-      ];
-    }
-    if (!scan.scannable) {
-      return [
-        {
-          id: "android.frida-detection.unsupported-target",
-          title: "Target could not be inspected",
-          platform: "android",
-          severity: "info",
-          description: scan.hint
-            ? `Could not inspect ${scan.kind} artifact: ${scan.hint}. Point ARE at the app source or a .apk/.aab.`
-            : "Point ARE at the app's source directory or a .apk/.aab artifact.",
-          threats: this.threats,
-        },
-      ];
-    }
-
-    if (scan.result.matched.length === 0) {
-      return [
-        {
-          id: "android.frida-detection.missing",
-          title: "No Frida detection found",
-          platform: "android",
-          severity: "high",
-          description:
-            "No Frida-detection indicators were found. Frida can attach and hook the app with no resistance, making runtime analysis and tampering straightforward.",
-          threats: this.threats,
-          evidence: [`${scannedLabel(scan)}, 0 matched`],
-          remediation: "Run `are protect --module android.frida-detection`.",
-        },
-      ];
-    }
-
-    return [
-      {
-        id: "android.frida-detection.present",
-        title: "Frida detection indicators present",
-        platform: "android",
-        severity: "info",
-        description:
-          "Found references that look like Frida-detection logic. Verify they run early, repeat at runtime, and report to the server rather than only acting locally.",
-        threats: this.threats,
-        evidence: scan.result.matched.slice(0, 20),
-      },
-    ];
-  },
-
-  async protect(
-    _target: Target,
-    options: ProtectOptions,
-  ): Promise<ProtectResult> {
-    const written = await emitFiles(options, ["android", "frida-detection"], {
-      "FridaDetection.kt": KOTLIN_SNIPPET,
-      "are_frida_detect.c": NATIVE_SNIPPET,
-    });
-
-    return {
-      moduleId: this.id,
-      summary:
-        "Emitted Kotlin and native (JNI) Frida-detection snippets. Wire both into app start and a periodic check.",
-      written,
-      manualSteps: [
-        "Call FridaDetection.check() on app launch and periodically (e.g. every 30s on a background thread).",
-        "Build are_frida_detect.c into your existing native library and call are_frida_scan() from JNI_OnLoad.",
-        "Send any hit to your server and make the trust decision there — do not rely on a local-only response.",
-        "Obfuscate these checks (R8/ProGuard + string encryption) so they are not trivially located and patched out.",
-      ],
-    };
-  },
-};
+});

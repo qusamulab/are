@@ -1,5 +1,4 @@
-import type { Finding, Report, Target } from "../core/types.js";
-import { SEVERITY_WEIGHT } from "../core/types.js";
+import { SEVERITY_WEIGHT, severityRank, type Finding, type Report, type Target } from "../core/types.js";
 
 /** Build a scored report from the findings produced for a target. */
 export function buildReport(
@@ -20,20 +19,9 @@ export function buildReport(
   };
 }
 
-const SEVERITY_ORDER: Finding["severity"][] = [
-  "critical",
-  "high",
-  "medium",
-  "low",
-  "info",
-];
-
-/** Sort findings most-urgent first for display. */
+/** Sort findings most-urgent first for display (stable within a severity). */
 export function sortFindings(findings: Finding[]): Finding[] {
-  return [...findings].sort(
-    (a, b) =>
-      SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity),
-  );
+  return [...findings].sort((a, b) => severityRank(b.severity) - severityRank(a.severity));
 }
 
 /** SARIF severity level for a finding. */
@@ -152,7 +140,7 @@ ${rows || '<tr><td colspan="4">No findings.</td></tr>'}
 `;
 }
 
-const MD_BADGE: Record<Finding["severity"], string> = {
+export const MD_BADGE: Record<Finding["severity"], string> = {
   critical: "🟣 CRITICAL",
   high: "🔴 HIGH",
   medium: "🟠 MEDIUM",
@@ -160,7 +148,7 @@ const MD_BADGE: Record<Finding["severity"], string> = {
   info: "⚪ INFO",
 };
 
-function mdCell(s: string): string {
+export function mdCell(s: string): string {
   return s.replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
 }
 

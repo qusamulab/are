@@ -44,7 +44,7 @@ export const commonRustExposure = runtimeModule({
   name: "Rust binary exposure",
   description: "Detects Rust binaries and flags leaked crate/version lists, build paths and unstripped symbols; checks the release profile.",
   threats: ["Ghidra", "IDA", "strings", "cargo-audit style SBOM recovery"],
-  platforms: ["windows", "macos", "android", "ios", "common"],
+  platforms: ["windows", "macos", "android", "ios", "harmonyos", "embedded", "common"],
   guide: { dir: ["common", "rust"], file: "RUST_HARDENING.md", text: GUIDE, summary: "Emitted a Rust hardening guide (release profile, path remapping)." },
   async detect(listing) {
     const out: FindingInput[] = [];

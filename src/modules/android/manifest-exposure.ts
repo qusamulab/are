@@ -1,9 +1,10 @@
+import { findingKit } from "../../core/finding.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { detectKind, openZip } from "../../formats/artifact.js";
+import { openZip } from "../../formats/artifact.js";
 import { parseAndroidXml } from "../../formats/axml.js";
 import { analyzeManifest, exposedComponents, type ManifestFacts } from "../../formats/manifest.js";
-import { emitFiles, walkSource } from "../../engine/scan.js";
+import { emitFiles, inspectTarget, walkSource } from "../../engine/scan.js";
 import type {
   DefenseModule,
   Finding,
@@ -35,11 +36,9 @@ interface LoadedManifest {
 }
 
 async function loadManifests(target: Target): Promise<LoadedManifest[] | Finding> {
-  const stat = await fs.stat(target.path).catch(() => null);
-  if (!stat) {
-    return info("target-missing", "Target path not found", `Could not read target at ${target.path}.`);
-  }
-  const kind = await detectKind(target.path, stat.isDirectory());
+  const t = await inspectTarget(target.path);
+  if (!t.exists) return kit.targetMissing(target.path);
+  const { kind } = t;
 
   if (kind === "source-dir") {
     const files = (await walkSource(target.path, { extensions: new Set([".xml"]) })).filter(
@@ -75,9 +74,8 @@ async function loadManifests(target: Target): Promise<LoadedManifest[] | Finding
   );
 }
 
-function info(suffix: string, title: string, description: string): Finding {
-  return { id: `${ID}.${suffix}`, title, platform: "android", severity: "info", description, threats: THREATS };
-}
+const kit = findingKit(ID, "android", THREATS);
+const info = (suffix: string, title: string, description: string): Finding => kit.info(suffix, title, description);
 
 const HARDENED_MANIFEST = `<!-- manifest-hardening.xml — emitted by ARE.
      Merge these attributes into the <application> element of your release

@@ -1,4 +1,5 @@
 import type { ModuleRegistry } from "../core/registry.js";
+import { PLATFORMS } from "../core/types.js";
 import { toolsForModule } from "../toolbelt/index.js";
 
 /**
@@ -8,7 +9,6 @@ import { toolsForModule } from "../toolbelt/index.js";
  */
 export function renderCatalog(registry: ModuleRegistry): string {
   const mods = registry.all();
-  const order = ["android", "ios", "macos", "windows", "web", "common"];
   const lines = [
     "---",
     "title: Module catalog",
@@ -19,7 +19,7 @@ export function renderCatalog(registry: ModuleRegistry): string {
     `${mods.length} modules. \`protect\` = can emit hardening. Fix tools come from \`are tools\`.`,
     "",
   ];
-  for (const platform of order) {
+  for (const platform of PLATFORMS) {
     const group = mods.filter((m) => m.platform === platform).sort((a, b) => a.id.localeCompare(b.id));
     if (!group.length) continue;
     lines.push(`## ${platform} (${group.length})`, "", "| module | what it checks | counters | protect | fix tools |", "|---|---|---|---|---|");

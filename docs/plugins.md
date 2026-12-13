@@ -26,4 +26,9 @@ Rules checked at load (a bad plugin exits 2 with the reason): `id` matches
 `--from-diagnosis` and baselines map them back.
 
 Plugins run with full privileges, like any imported code — only list ones you trust.
-Helpers for scanning (`scanTarget`, `presenceModule`) are exported from `dist/engine/scan.js`.
+Helpers are exported from `dist/engine/scan.js`: `presenceModule` (declarative
+"is this defense present?" modules), `scanTarget` / `loadTargetUnits` /
+`scanSource` (text of a source tree or artifact), `inspectTarget` (exists / kind),
+`findingKit` (ids, platform and threats bound once; standard notices) and
+`emitFiles` / `emitProtect`. Inside `are diagnose` these share the run's scan
+session, so a plugin re-reading the target costs nothing extra.

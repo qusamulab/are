@@ -1,3 +1,4 @@
+import { findingKit } from "../../core/finding.js";
 import { findMembers, listMembers } from "../../engine/members.js";
 import { wasmDebugFacts } from "../../formats/wasm.js";
 import type { DefenseModule, Finding, Target } from "../../core/types.js";
@@ -30,7 +31,7 @@ export const webWasmExposure: DefenseModule = {
   async diagnose(target: Target): Promise<Finding[]> {
     const listing = await listMembers(target.path);
     if (!listing) {
-      return [{ id: `${ID}.target-missing`, title: "Target path not found", platform: "web", severity: "info", description: `Could not read target at ${target.path}.`, threats: THREATS }];
+      return [findingKit(ID, "web", THREATS).targetMissing(target.path)];
     }
     const wasms = findMembers(listing, /\.wasm$/i);
     if (wasms.length === 0) return []; // no WebAssembly: nothing to say
