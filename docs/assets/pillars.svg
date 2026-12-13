@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="420" viewBox="0 0 1280 420" role="img" aria-labelledby="title desc">
+  <title id="title">The ARE workflow</title>
+  <desc id="desc">Diagnose to find exposure, protect to emit hardening, verify to measure what's recoverable, and monitor to catch runtime tampering.</desc>
+  <path fill="#0b1626" d="M0 0h1280v420H0z"/>
+  <path d="M0 8h1280" stroke="#1f344a" stroke-width="2"/>
+  <path d="M56 43h42" stroke="#47e0ce" stroke-width="4"/>
+  <text x="56" y="109" fill="#f2f7fb" font-family="Helvetica Neue, Arial, sans-serif" font-size="48" font-weight="700">The ARE workflow</text>
+  <g fill="#122237" stroke="#2b435a" stroke-width="2">
+    <path d="M56 148h240l22 22v197H56z"/>
+    <path d="M358 148h240l22 22v197H358z"/>
+    <path d="M660 148h240l22 22v197H660z"/>
+    <path d="M962 148h240l22 22v197H962z"/>
+  </g>
+  <path d="M56 190v-42h42m260 42v-42h42m260 42v-42h42m260 42v-42h42" fill="none" stroke="#47e0ce" stroke-width="3"/>
+  <path d="M327 251h21m-8-7 8 7-8 7m289-7h21m-8-7 8 7-8 7m289-7h21m-8-7 8 7-8 7" fill="none" stroke="#47e0ce" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <g fill="#153346">
+    <rect x="80" y="176" width="64" height="64" rx="12"/>
+    <rect x="382" y="176" width="64" height="64" rx="12"/>
+    <rect x="684" y="176" width="64" height="64" rx="12"/>
+    <rect x="986" y="176" width="64" height="64" rx="12"/>
+  </g>
+  <g fill="none" stroke="#47e0ce" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="108" cy="204" r="13"/>
+    <path d="m118 214 11 11"/>
+    <path d="M414 187l17 8v12c0 10-6 17-17 23-11-6-17-13-17-23v-12z"/>
+    <path d="m406 206 6 6 10-11"/>
+    <path d="M699 189h23l10 10v27h-33zM722 189v10h10m-26 14 5 5 12-12"/>
+    <path d="M996 211h9l6-13 9 22 6-13h12"/>
+  </g>
+  <g fill="#ffbd69">
+    <circle cx="108" cy="204" r="3"/>
+    <circle cx="1038" cy="207" r="3"/>
+  </g>
+  <g font-family="Helvetica Neue, Arial, sans-serif">
+    <g fill="#f2f7fb" font-size="32" font-weight="700">
+      <text x="80" y="284">Diagnose</text>
+      <text x="382" y="284">Protect</text>
+      <text x="684" y="284">Verify</text>
+      <text x="986" y="284">Monitor</text>
+    </g>
+    <g fill="#aebfd2" font-size="24">
+      <text x="80" y="321">find exposure</text>
+      <text x="382" y="321">emit hardening</text>
+      <text x="684" y="321">measure what’s</text>
+      <text x="684" y="348">recoverable</text>
+      <text x="986" y="321">catch runtime</text>
+      <text x="986" y="348">tampering</text>
+    </g>
+  </g>
+</svg>

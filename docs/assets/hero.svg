@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="480" viewBox="0 0 1280 480" role="img" aria-labelledby="title desc">
+  <title id="title">ARE — Anti Reverse Engineering</title>
+  <desc id="desc">A TypeScript CLI and MCP server for diagnosing, protecting, verifying, and monitoring your own app. A teal shield and lock sit over a stylized disassembly listing.</desc>
+  <defs>
+    <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <path d="M28 0H0V28" fill="none" stroke="#23384e" stroke-width="1"/>
+    </pattern>
+    <pattern id="binary" width="260" height="128" patternUnits="userSpaceOnUse">
+      <g fill="#365269" font-family="Menlo, monospace" font-size="12" letter-spacing="2">
+        <text x="0" y="25">0101 0010 1100 0011</text>
+        <text x="0" y="57">1000 1011 0101 0010</text>
+        <text x="0" y="89">0011 0100 1001 1100</text>
+        <text x="0" y="121">0110 1010 0010 1001</text>
+      </g>
+    </pattern>
+    <clipPath id="plate"><path d="M699 44h477l56 56v280l-56 56H699l-40-40V84z"/></clipPath>
+  </defs>
+  <path fill="#0b1626" d="M0 0h1280v480H0z"/>
+  <path d="M0 8h1280" stroke="#1f344a" stroke-width="2"/>
+  <path d="M56 57h42" stroke="#47e0ce" stroke-width="4"/>
+  <text x="56" y="104" fill="#aebfd2" font-family="Menlo, monospace" font-size="19" letter-spacing="2">TYPESCRIPT CLI / MCP SERVER</text>
+  <text x="48" y="273" fill="#f2f7fb" font-family="Helvetica Neue, Arial, sans-serif" font-size="181" font-weight="800" letter-spacing="0">ARE</text>
+  <text x="56" y="335" fill="#f2f7fb" font-family="Helvetica Neue, Arial, sans-serif" font-size="46" font-weight="500" letter-spacing="-1">Anti Reverse Engineering</text>
+  <path d="M56 380h544" stroke="#2b435a"/>
+  <text x="56" y="418" fill="#47e0ce" font-family="Menlo, monospace" font-size="18" letter-spacing="1">DIAGNOSE / PROTECT / VERIFY / MONITOR</text>
+  <g clip-path="url(#plate)">
+    <path fill="#101f32" d="M659 44h573v392H659z"/>
+    <path fill="url(#grid)" d="M659 44h573v392H659z"/>
+    <path fill="url(#binary)" d="M690 50h511v377H690z"/>
+    <path d="M679 106h132l39 40m341 227h-118l-43-43" fill="none" stroke="#365269" stroke-width="2"/>
+    <path d="M659 373h129l57-57m387-186h-121l-55 55" fill="none" stroke="#47e0ce" stroke-opacity=".5" stroke-width="2"/>
+    <path d="M752 260v87h-65v-87zm406-122v71h-75v-71z" fill="#0b1626" fill-opacity=".75"/>
+    <g fill="#7b91a8" font-family="Menlo, monospace" font-size="12">
+      <text x="696" y="281">00  MOV</text><text x="696" y="304">04  CMP</text><text x="696" y="327" fill="#ffbd69">08  JMP</text>
+      <text x="1094" y="163">20  MOV</text><text x="1094" y="186">24  RET</text>
+    </g>
+    <path d="M932 73l140 58v112c0 82-53 132-140 166-87-34-140-84-140-166V131z" fill="#0b1626" stroke="#376275" stroke-width="2"/>
+    <path d="M932 88l126 52v101c0 74-47 119-126 152-79-33-126-78-126-152V140z" fill="#132d3e" stroke="#47e0ce" stroke-width="4"/>
+    <path d="M932 112l106 44v84c0 61-37 102-106 132-69-30-106-71-106-132v-84z" fill="none" stroke="#2e596a" stroke-width="2"/>
+    <path d="M932 145v23m0 154v22m-82-104h23m118 0h23" fill="none" stroke="#47e0ce" stroke-opacity=".6" stroke-width="2"/>
+    <path d="M901 227v-18a31 31 0 0 1 62 0v18" fill="none" stroke="#47e0ce" stroke-width="7"/>
+    <rect x="886" y="226" width="92" height="69" rx="12" fill="#47e0ce"/>
+    <path d="M932 254v16" stroke="#132d3e" stroke-width="7" stroke-linecap="round"/>
+    <circle cx="932" cy="252" r="6" fill="#132d3e"/>
+    <path d="M769 344h12m-6-6v12m344-228h12m-6-6v12" stroke="#ffbd69" stroke-width="2"/>
+  </g>
+  <path d="M699 44h477l56 56v280l-56 56H699l-40-40V84z" fill="none" stroke="#2b435a" stroke-width="2"/>
+  <path d="M659 114V84l40-40h30m433 392h14l56-56v-14" fill="none" stroke="#47e0ce" stroke-width="3"/>
+</svg>

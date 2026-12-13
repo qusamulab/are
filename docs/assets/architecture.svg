@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="520" viewBox="0 0 1280 520" role="img" aria-labelledby="title desc">
+  <title id="title">ARE architecture and allowed imports</title>
+  <desc id="desc">The CLI may import any layer below it. MCP may import core, ci, engine, modules, monitor, protect, toolbelt, and verify. Verify may import core, formats, analysis, and engine. Modules may import core, formats, analysis, engine, and toolbelt. Engine may import core, formats, and ci. Analysis may import core and formats. Formats, ci, toolbelt, protect, and monitor may import only core. Core imports no other layers.</desc>
+  <defs>
+    <path id="arrow" d="M0 0h25m-8-6 8 6-8 6" fill="none" stroke="#47e0ce" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path id="row" d="M56 0h1154l14 14v28H56z"/>
+  </defs>
+  <path fill="#0b1626" d="M0 0h1280v520H0z"/>
+  <path d="M0 8h1280" stroke="#1f344a" stroke-width="2"/>
+  <path d="M56 34h42" stroke="#47e0ce" stroke-width="4"/>
+  <text x="56" y="89" fill="#f2f7fb" font-family="Helvetica Neue, Arial, sans-serif" font-size="45" font-weight="700">Architecture</text>
+  <text x="76" y="125" fill="#aebfd2" font-family="Helvetica Neue, Arial, sans-serif" font-size="20" font-weight="600">Layer</text>
+  <text x="552" y="125" fill="#aebfd2" font-family="Helvetica Neue, Arial, sans-serif" font-size="20" font-weight="600">May import</text>
+  <g fill="#122237" stroke="#2b435a">
+    <use href="#row" y="138" fill="#153346"/>
+    <use href="#row" y="182" fill="#153346"/>
+    <use href="#row" y="226"/>
+    <use href="#row" y="270"/>
+    <use href="#row" y="314"/>
+    <use href="#row" y="358"/>
+    <use href="#row" y="402"/>
+    <use href="#row" y="446" fill="#153346"/>
+  </g>
+  <path d="M56 138v42m0 2v42m0 222v42" stroke="#47e0ce" stroke-width="3"/>
+  <g font-family="Menlo, monospace">
+    <g fill="#f2f7fb" font-size="22" font-weight="700">
+      <text x="76" y="166">cli</text>
+      <text x="76" y="210">mcp</text>
+      <text x="76" y="254">verify</text>
+      <text x="76" y="298">modules</text>
+      <text x="76" y="342">engine</text>
+      <text x="76" y="386">analysis</text>
+      <text x="76" y="430" font-size="18">formats, ci, toolbelt, protect, monitor</text>
+      <text x="76" y="474">core</text>
+    </g>
+    <g fill="#d9e5ef" font-size="18">
+      <text x="552" y="165">all layers below</text>
+      <text x="552" y="209">core, ci, engine, modules, monitor, protect, toolbelt, verify</text>
+      <text x="552" y="253">core, formats, analysis, engine</text>
+      <text x="552" y="297">core, formats, analysis, engine, toolbelt</text>
+      <text x="552" y="341">core, formats, ci</text>
+      <text x="552" y="385">core, formats</text>
+      <text x="552" y="429">core</text>
+      <text x="552" y="473" fill="#aebfd2">None</text>
+    </g>
+  </g>
+  <g>
+    <use href="#arrow" x="509" y="159"/><use href="#arrow" x="509" y="203"/>
+    <use href="#arrow" x="509" y="247"/><use href="#arrow" x="509" y="291"/>
+    <use href="#arrow" x="509" y="335"/><use href="#arrow" x="509" y="379"/>
+    <use href="#arrow" x="509" y="423"/>
+  </g>
+</svg>

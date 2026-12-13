@@ -56,6 +56,7 @@ import { commonElectronExposure } from "./common/electron-exposure.js";
  * integrations with external hardening tools — see src/toolbelt/index.ts).
  */
 export function registerBuiltins(): void {
+  if (registry.all().length > 0) return; // idempotent: safe to call from tests and docs tooling
   // Android — countering jadx / apktool / adb / frida.
   registry.register(androidFridaDetection);
   registry.register(androidRootDetection);
