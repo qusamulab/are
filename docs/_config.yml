@@ -16,4 +16,3 @@ github:
   repository_url: https://github.com/qusamulab/are
 exclude:
   - workflows      # CI templates, not site pages
-  - report.schema.json
