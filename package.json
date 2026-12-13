@@ -47,5 +47,9 @@
     "obfuscation",
     "mobile-security",
     "sarif"
-  ]
+  ],
+  "homepage": "https://qusamulab.github.io/are/",
+  "bugs": {
+    "url": "https://github.com/qusamulab/are/issues"
+  }
 }

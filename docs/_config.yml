@@ -1,0 +1,19 @@
+# GitHub Pages (Jekyll) config for https://qusamulab.github.io/are/
+# Source: branch main, folder /docs. Only plugins on GitHub Pages' allow-list are used.
+title: ARE — Anti Reverse Engineering
+description: Diagnose, harden, verify and monitor your own apps against reverse-engineering tooling.
+theme: jekyll-theme-cayman
+plugins:
+  - jekyll-optional-front-matter   # render the plain .md files as-is (no front matter needed)
+  - jekyll-readme-index            # docs/README.md becomes the site index
+  - jekyll-relative-links          # keep [text](other.md) links working on the site
+  - jekyll-titles-from-headings
+  - jekyll-github-metadata
+relative_links:
+  enabled: true
+  collections: false
+github:
+  repository_url: https://github.com/qusamulab/are
+exclude:
+  - workflows      # CI templates, not site pages
+  - report.schema.json
