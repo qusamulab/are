@@ -52,7 +52,7 @@ import { commonElectronExposure } from "./common/electron-exposure.js";
 /**
  * Register all built-in defense modules. One module counters one class of RE
  * tooling/technique on one platform (plus `common` runtime defenses and
- * integrations with external hardening tools — see src/core/toolbelt.ts).
+ * integrations with external hardening tools — see src/toolbelt/index.ts).
  */
 export function registerBuiltins(): void {
   // Android — countering jadx / apktool / adb / frida.

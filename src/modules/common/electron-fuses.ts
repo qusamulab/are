@@ -1,4 +1,4 @@
-import { runtimeModule, readCapped, isNativeBinary, type FindingInput } from "./kit.js";
+import { runtimeModule, readCapped, isNativeBinary, type FindingInput } from "../kit.js";
 
 /**
  * Common — Electron Fuses (read from the shipped executable).

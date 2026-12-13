@@ -1,4 +1,4 @@
-import { presenceModule } from "../../core/scan.js";
+import { presenceModule } from "../../engine/scan.js";
 
 /**
  * iOS — App Attest (client attestation/assertion + server verification outline).

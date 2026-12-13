@@ -32,7 +32,7 @@ Each module implements a common `DefenseModule` interface (`diagnose`, optional
 `protect`), so Android / iOS / macOS / Windows / web / common modules all plug
 into the same CLI and reporting. Most "is this defense present?" modules are a
 short declaration on top of a shared `presenceModule` factory
-(`src/core/scan.ts`).
+(`src/engine/scan.ts`).
 
 ### Platform coverage
 

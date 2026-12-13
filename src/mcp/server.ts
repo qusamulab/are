@@ -1,19 +1,20 @@
 import path from "node:path";
-import { readFile, stat, mkdir, writeFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import type { Readable, Writable } from "node:stream";
 import { registry } from "../core/registry.js";
 import { registerBuiltins } from "../modules/index.js";
-import { diagnose, resolveTarget, selectModules } from "../core/engine.js";
-import { loadConfig } from "../core/config.js";
-import { loadPlugins } from "../core/plugins.js";
-import { TOOLBELT, toolsFor, toolsForModule } from "../core/toolbelt.js";
-import { measureRecoverability, compareMetrics } from "../core/verify.js";
-import { gapModuleIds, parseDiagnosisReport, renderWiringGuide } from "../core/wiring.js";
-import { parseJsonl, summarize, findAnomalies } from "../core/monitor.js";
+import { diagnose, resolveTarget, selectModules } from "../engine/engine.js";
+import { loadConfig } from "../ci/config.js";
+import { loadPlugins } from "../ci/plugins.js";
+import { TOOLBELT, toolsFor, toolsForModule } from "../toolbelt/index.js";
+import { measureRecoverability, compareMetrics } from "../verify/verify.js";
+import { gapModuleIds, parseDiagnosisReport } from "../protect/wiring.js";
+import { selectProtectModules, runProtect, ProtectSelectionError } from "../protect/plan.js";
+import { parseJsonl, summarize, findAnomalies } from "../monitor/index.js";
 import { envelope, VERSION } from "../core/version.js";
-import { evaluateGate } from "../core/gate.js";
-import { SEVERITIES } from "../core/config.js";
-import type { Platform, ProtectResult, Severity } from "../core/types.js";
+import { evaluateGate } from "../ci/gate.js";
+import { SEVERITIES } from "../ci/config.js";
+import type { Platform, Severity } from "../core/types.js";
 
 /**
  * ARE as an MCP server (stdio, newline-delimited JSON-RPC 2.0), so an agent can
@@ -170,24 +171,18 @@ export const TOOLS: ToolDef[] = [
       const dryRun = a.dryRun !== false;
       const loaded = await loadFor(opts, p);
       const target = await resolveTarget(p, { platform: platformArg(a.platform), config: loaded.config });
-      let modules = selectModules(registry, target, loaded.config).filter((m) => m.protect);
-      if (typeof a.module === "string") {
-        modules = modules.filter((m) => m.id === a.module);
-        if (!modules.length) throw new ToolError(`No applicable protect-capable module "${a.module}".`);
-      }
+      let gaps: Set<string> | undefined;
       if (typeof a.fromDiagnosis === "string") {
-        const gaps = gapModuleIds(parseDiagnosisReport(await readFile(pathArg(opts, a.fromDiagnosis, "fromDiagnosis"), "utf8")));
-        modules = modules.filter((m) => gaps.has(m.id));
+        gaps = gapModuleIds(parseDiagnosisReport(await readFile(pathArg(opts, a.fromDiagnosis, "fromDiagnosis"), "utf8")));
       }
-      const results: ProtectResult[] = [];
-      for (const m of modules) results.push(await m.protect!(target, { outDir, dryRun }));
-      let wiring: string | undefined;
-      if (!dryRun && results.length) {
-        await mkdir(outDir, { recursive: true });
-        wiring = path.join(outDir, "WIRING.md");
-        await writeFile(wiring, renderWiringGuide(target, results, Object.fromEntries(modules.map((m) => [m.id, m.name]))), "utf8");
+      let modules;
+      try {
+        modules = selectProtectModules(selectModules(registry, target, loaded.config), { module: typeof a.module === "string" ? a.module : undefined, gaps });
+      } catch (e) {
+        throw e instanceof ProtectSelectionError ? new ToolError(e.message) : e;
       }
-      return { dryRun, outDir, wiringGuide: wiring, modules: results.map((r) => ({ moduleId: r.moduleId, summary: r.summary, written: r.written, manualSteps: r.manualSteps })) };
+      const run = await runProtect(target, modules, { outDir, dryRun });
+      return { dryRun, outDir, wiringGuide: run.wiringGuide, modules: run.results.map((r) => ({ moduleId: r.moduleId, summary: r.summary, written: r.written, manualSteps: r.manualSteps })) };
     },
   },
   {

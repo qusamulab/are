@@ -1,8 +1,8 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { guardTarget, walkSource } from "../../core/scan.js";
-import { detectKind, loadArtifact } from "../../core/artifact.js";
-import { inspectAssembly } from "../../core/dotnet.js";
+import { guardTarget, walkSource } from "../../engine/scan.js";
+import { detectKind, loadArtifact } from "../../formats/artifact.js";
+import { inspectAssembly } from "../../formats/dotnet.js";
 import type { DefenseModule, Finding, Target } from "../../core/types.js";
 
 /**

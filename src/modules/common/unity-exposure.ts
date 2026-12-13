@@ -1,8 +1,8 @@
 import path from "node:path";
-import { inspectAssembly } from "../../core/dotnet.js";
-import { findMembers, listMembers } from "../../core/members.js";
-import { emitFiles } from "../../core/scan.js";
-import { recommend } from "../../core/toolbelt.js";
+import { inspectAssembly } from "../../formats/dotnet.js";
+import { findMembers, listMembers } from "../../engine/members.js";
+import { emitFiles } from "../../engine/scan.js";
+import { recommend } from "../../toolbelt/index.js";
 import type {
   DefenseModule,
   Finding,

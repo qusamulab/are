@@ -1,6 +1,6 @@
 import { promises as fs } from "node:fs";
-import { detectKind, openZip } from "../../core/artifact.js";
-import { signingSchemes } from "../../core/apk.js";
+import { detectKind, openZip } from "../../formats/artifact.js";
+import { signingSchemes } from "../../formats/apk.js";
 import type { DefenseModule, Finding, Target } from "../../core/types.js";
 
 /**

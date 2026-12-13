@@ -26,4 +26,4 @@ Rules checked at load (a bad plugin exits 2 with the reason): `id` matches
 `--from-diagnosis` and baselines map them back.
 
 Plugins run with full privileges, like any imported code — only list ones you trust.
-Helpers for scanning (`scanTarget`, `presenceModule`) are exported from `dist/core/scan.js`.
+Helpers for scanning (`scanTarget`, `presenceModule`) are exported from `dist/engine/scan.js`.
