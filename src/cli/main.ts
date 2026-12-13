@@ -6,6 +6,7 @@ import { VERSION } from "../core/version.js";
 import { TargetError } from "../engine/engine.js";
 import { ConfigError } from "../ci/config.js";
 import { PluginError } from "../ci/plugins.js";
+import { SetupError } from "../mcp/setup.js";
 import { DiagnosisFileError } from "../protect/wiring.js";
 import { registerList } from "./commands/list.js";
 import { registerTools } from "./commands/tools.js";
@@ -15,6 +16,7 @@ import { registerInit } from "./commands/init.js";
 import { registerVerify } from "./commands/verify.js";
 import { registerMcp } from "./commands/mcp.js";
 import { registerMonitor } from "./commands/monitor.js";
+import { registerSetup } from "./commands/setup.js";
 
 registerBuiltins();
 
@@ -34,9 +36,10 @@ registerInit(program);
 registerVerify(program);
 registerMcp(program);
 registerMonitor(program);
+registerSetup(program);
 
 program.parseAsync(process.argv).catch((err) => {
-  const known = err instanceof DiagnosisFileError || err instanceof TargetError || err instanceof ConfigError || err instanceof PluginError;
+  const known = err instanceof DiagnosisFileError || err instanceof TargetError || err instanceof ConfigError || err instanceof PluginError || err instanceof SetupError;
   console.error(pc.red(err instanceof Error ? err.message : String(err)));
   if (!known && process.env.ARE_DEBUG && err instanceof Error) console.error(err.stack);
   // Exit codes: 1 = CI gate failed, 2 = usage/config/tool error.

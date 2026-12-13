@@ -27,4 +27,4 @@ Point at the **build output** (`dist/`): source maps, JS obfuscation, Wasm name/
 Electron (asar: source maps, unpacked app, `.jsc` bytecode), Flutter (debug kernel blob, `--obfuscate`), Unity (Mono vs IL2CPP metadata) are covered by `common.*` modules and apply across platforms.
 
 ## More runtimes
-Go (`common.go-exposure`), Rust (`common.rust-exposure`), SQLite (`common.sqlite-exposure`), React Native/Cordova/Capacitor (`common.hybrid-exposure`), packaged Python (`common.python-exposure`) and Electron Fuses (`common.electron-fuses`) follow the same diagnose → protect → verify loop; `are protect` emits a hardening guide for each.
+Go (`common.go-exposure`), Rust (`common.rust-exposure`), SQLite (`common.sqlite-exposure`), React Native/Cordova/Capacitor (`common.hybrid-exposure`), packaged Python (`common.python-exposure`) Electron Fuses (`common.electron-fuses`) and Godot (`common.godot-exposure`) follow the same diagnose → protect → verify loop; `are protect` emits a hardening guide for each.

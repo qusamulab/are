@@ -8,6 +8,7 @@ import { commonRustExposure } from "./common/rust-exposure.js";
 import { commonSqliteExposure } from "./common/sqlite-exposure.js";
 import { commonHybridExposure } from "./common/hybrid-exposure.js";
 import { commonPythonExposure } from "./common/python-exposure.js";
+import { commonGodotExposure } from "./common/godot-exposure.js";
 import { commonElectronFuses, readFuses } from "./common/electron-fuses.js";
 import type { DefenseModule, Target } from "../core/types.js";
 
@@ -108,5 +109,25 @@ describe("electron-fuses", () => {
     expect(r).toEqual(expect.arrayContaining(["run-as-node", "enable-node-cli-inspect-arguments", "enable-embedded-asar-integrity-validation"]));
     const hard = await dir({ "app.exe": wire("01001100") });
     expect(await ids(commonElectronFuses, T(hard))).toEqual(["fuses-hardened"]);
+  });
+});
+
+describe("godot-exposure", () => {
+  const pck = (...paths: string[]) => Buffer.concat([Buffer.from("GDPC"), Buffer.alloc(40), ...paths.map((p) => Buffer.from(p + "\0"))]);
+  it("text scripts are high, binary tokens medium, encrypted index low", async () => {
+    const text = await dir({ "game.pck": pck("res://player.gd", "res://main.tscn") });
+    expect((await commonGodotExposure.diagnose(T(text))).find((f) => f.id.endsWith("gdscript-source"))!.severity).toBe("high");
+    const tokens = await dir({ "game.pck": pck("res://player.gdc") });
+    expect((await commonGodotExposure.diagnose(T(tokens))).find((f) => f.id.endsWith("gdscript-bytecode"))!.severity).toBe("medium");
+    const enc = await dir({ "game.pck": Buffer.concat([Buffer.from("GDPC"), Buffer.alloc(200, 0x9d)]) });
+    expect(await ids(commonGodotExposure, T(enc))).toEqual(["pck-encrypted"]);
+  });
+  it("finds a pack appended to an executable and Mono assemblies; checks export presets", async () => {
+    const exe = await dir({ "game.exe": Buffer.concat([makeElf({ pie: true, nx: true, relro: true, canary: true }), pck("res://Game.dll")]) });
+    expect(await ids(commonGodotExposure, T(exe))).toEqual(expect.arrayContaining(["mono-assemblies"]));
+    const src = await dir({ "project.godot": "config_version=5\n", "export_presets.cfg": "[preset.0.options]\nscript_export_mode=0\n" });
+    expect(await ids(commonGodotExposure, T(src))).toEqual(expect.arrayContaining(["no-pck-encryption", "text-scripts"]));
+    const ok = await dir({ "project.godot": "x", "export_presets.cfg": "encrypt_pck=true\nscript_export_mode=2\n" });
+    expect(await ids(commonGodotExposure, T(ok))).toEqual([]);
   });
 });

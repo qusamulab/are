@@ -463,6 +463,19 @@ export const TOOLBELT: ExternalTool[] = [
     counters: ["pycdc", "decompyle3"],
     modules: ["common.python-exposure"],
   },
+  {
+    key: "godot-pck-encryption",
+    name: "Godot PCK encryption (built-in)",
+    repo: "https://docs.godotengine.org/en/stable/contributing/development/compiling/compiling_with_script_encryption_key.html",
+    summary:
+      "Godot's own export-time encryption of the pack and its index, keyed by a script encryption key compiled into custom export templates. Raises cost; the key lives in the executable.",
+    stage: "protect",
+    vendor: "platform",
+    free: true,
+    platforms: ["windows", "macos", "android", "ios", "common"],
+    counters: ["gdsdecomp", "pck extractors"],
+    modules: ["common.godot-exposure"],
+  },
 ];
 
 /** Tools that apply to a platform (including `common` tools), optionally by stage. */

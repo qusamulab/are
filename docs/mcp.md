@@ -3,7 +3,8 @@
 Let your coding agent diagnose and harden **your own** apps.
 
 ```bash
-claude mcp add are -- npx -y are mcp                 # Claude Code
+are setup claude-code        # writes ./.mcp.json (also: cursor, vscode, claude-desktop); --dry-run to preview
+claude mcp add are -- npx -y are mcp                 # Claude Code, alternative
 npx -y are mcp --print-config                        # JSON snippet for other MCP clients
 npx -y are mcp --root /path/to/projects              # confine every path the agent supplies
 ```

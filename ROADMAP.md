@@ -101,12 +101,15 @@ authoritative rather than heuristic.
 
 ## Next 🔭
 
-- [ ] Real-artifact conformance suite (checked-in tiny real APK/IPA/PE; today fixtures are synthetic).
-- [ ] More adversaries in `verify`: Frida-based hook probe, apktool/jadx on iOS equivalents (class-dump).
-- [ ] Generated module catalog + docs check (README counts are hand-maintained).
-- [ ] `are setup` to register the MCP server with agents (today: `are mcp --print-config`).
-- [ ] App Attest x5c chain validation in the emitted server stub.
-- [ ] Modules: firmware/embedded, HarmonyOS (.hap), Godot `.pck`, pcap/capture-based pinning evidence.
+- [x] Conformance against real tool output (`tests/conformance`): system Mach-O/ELF binaries, `zip`-built archives, system `nm`.
+- [ ] Real APK / IPA / PE fixtures (needs Android SDK / Xcode / a Windows toolchain; today those formats are synthetic only).
+- [x] `verify` adversaries: ObjC/Swift symbol surface (class-dump), `nm`; jadx for APKs.
+- [ ] `verify`: Frida-based hook probe (needs a device/emulator).
+- [x] Generated module catalog (`docs/modules.md`) + tests that fail when docs drift.
+- [x] `are setup` registers the MCP server with Claude Code / Cursor / VS Code / Claude Desktop (merge, backup, dry-run).
+- [x] App Attest x5c chain validation in the emitted verifier (root CA supplied by you; tested with real X.509 chains).
+- [x] Godot `.pck` module.
+- [ ] Modules: firmware/embedded, HarmonyOS (.hap — needs a new platform), pcap/capture-based pinning evidence.
 
 ---
 

@@ -84,3 +84,18 @@ describe("regression: secrets in APK assets", () => {
     expect(JSON.stringify(findings)).not.toContain(key);
   });
 });
+
+describe("nm adversary and runtime symbols", () => {
+  it("counts only defined symbols; skipped when nm is absent", async () => {
+    const { runNm } = await import("./verify.js");
+    const out = "0000000000001000 T _main\n0000000000001010 t _helper\n                 U _printf\n0000000000002000 D _data\n";
+    expect((await runNm("x", async () => ({ code: 0, stdout: out, stderr: "" }))).definedSymbols).toBe(3);
+    expect((await runNm("x", async () => ({ code: null, stdout: "", stderr: "", missing: true }))).status).toBe("skipped");
+  });
+  it("counts ObjC class symbols and Swift mangled names in a binary", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "are-verify-"));
+    const exe = path.join(dir, "a.exe");
+    await writeFile(exe, Buffer.concat([makePe({ aslr: true, nx: true, cfg: true, dotnet: false }), Buffer.from("\0_OBJC_CLASS_$_LicenseManager\0_OBJC_CLASS_$_PaymentGateway\0_$s7MyApp12AuthServiceC\0")]));
+    expect((await measureRecoverability({ path: exe, platform: "windows", kind: "pe" })).runtimeSymbols).toBe(3);
+  });
+});

@@ -154,7 +154,7 @@ During development you can skip the build step with `npm run dev -- <args>`
 Implemented and usable end-to-end:
 
 - **All three pillars** — `diagnose`, `protect`, `monitor` — plus `list` and `tools`.
-- **43 modules** across Android, iOS, macOS, Windows, web and common, each with
+- **44 modules** across Android, iOS, macOS, Windows, web and common, each with
   `diagnose` and (where it applies) `protect`.
 - **Source *and* packaged-artifact inspection** — point ARE at a source/build
   tree or straight at a `.apk`/`.aab`/`.ipa`/`.exe`/`.dll`/Mach-O/`.so`; a

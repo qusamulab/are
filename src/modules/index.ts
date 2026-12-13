@@ -36,6 +36,7 @@ import { commonSqliteExposure } from "./common/sqlite-exposure.js";
 import { commonHybridExposure } from "./common/hybrid-exposure.js";
 import { commonPythonExposure } from "./common/python-exposure.js";
 import { commonElectronFuses } from "./common/electron-fuses.js";
+import { commonGodotExposure } from "./common/godot-exposure.js";
 import { androidPlayIntegrity } from "./android/play-integrity.js";
 import { iosAppAttest } from "./ios/app-attest.js";
 import { androidEmulatorDetection } from "./android/emulator-detection.js";
@@ -72,6 +73,7 @@ export function registerBuiltins(): void {
   registry.register(commonHybridExposure);
   registry.register(commonPythonExposure);
   registry.register(commonElectronFuses);
+  registry.register(commonGodotExposure);
   registry.register(androidPlayIntegrity);
   registry.register(iosAppAttest);
 
