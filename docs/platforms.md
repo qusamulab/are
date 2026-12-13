@@ -12,7 +12,7 @@ Every platform follows the same loop:
 ## iOS
 1. `are diagnose MyApp.ipa` (ATS, keychain accessibility, class-dump exposure, pinning, hardening).
 2. `are protect ./ios-src --platform ios` emits jailbreak/debugger checks, ATS `NSPinnedDomains`, App Attest client + server stub.
-3. The App Attest stub **omits x5c chain validation** — implement it against Apple's root CA before relying on it.
+3. The emitted App Attest verifier validates the x5c chain, nonce, key id, app id, counter and environment. **You supply Apple's App Attestation Root CA** (PEM, from apple.com/certificateauthority); ARE does not embed it. Persist `(keyId, publicKey, counter)` and require a strictly increasing counter on every assertion.
 
 ## Windows
 `are diagnose game.exe`: PE hardening (ASLR/DEP/CFG), .NET protector markers, anti-debug, integrity. Unity Mono (`Assembly-CSharp.dll`) is flagged; prefer IL2CPP + a native protector (`are tools -p windows`).
