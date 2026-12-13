@@ -4,13 +4,14 @@
 
 **ARE is the defensive counterpart to a reverse-engineering framework.** Where a
 RE tool points analysis engines at an *unknown* binary to pull it apart, ARE
-points a suite of **defense modules** at *your own* app to answer three
+points a suite of **defense modules** at *your own* app to answer four
 questions:
 
 1. **Diagnose** — how exposed is my app to the tools attackers actually use
    (Frida, IDA/Ghidra, jadx, dnSpy, Cheat Engine, lldb, …)?
 2. **Protect** — emit hardening to raise the cost of reverse engineering.
-3. **Monitor** — detect at runtime when those tools are being used against it.
+3. **Verify** — measure what an analyst can still recover from the built app.
+4. **Monitor** — detect at runtime when those tools are being used against it.
 
 > ⚠️ ARE is for protecting software **you own or are authorized to test**.
 > Client-side defenses only raise the attacker's cost — they never make an app
@@ -25,12 +26,13 @@ tool/technique, per platform**, so coverage grows by adding modules:
 
 ```
 src/
-  core/        # shared types, module registry, scored reports,
-               # the source-scan/presence-module factory, and the toolbelt
-  modules/     # defense modules (one class of RE tooling each)
-    android/ ios/ macos/ windows/ web/ common/
-  cli.ts       # are diagnose | protect | monitor | list | tools
+  core/ formats/ analysis/ ci/ engine/   # vocabulary, parsers, scanning, gating
+  modules/                               # defense modules by platform (+ common runtimes)
+  verify/ protect/ monitor/ toolbelt/    # the other pillars and the tool catalog
+  mcp/ cli/                              # front ends
 ```
+Full layout and dependency rules: [docs/architecture.md](docs/architecture.md).
+The complete, generated list of modules is in [docs/modules.md](docs/modules.md).
 
 Each module implements a common `DefenseModule` interface (`diagnose`, optional
 `protect`), so Android / iOS / macOS / Windows / web / common modules all plug
@@ -42,7 +44,7 @@ short declaration on top of a shared `presenceModule` factory
 
 ARE's modules mirror the analysis vectors of a reverse-engineering framework
 (REA): jadx/apktool, lldb/Ghidra/IDA/Hopper, dnSpy, Frida, and browser/source-map
-tooling. Each row is a registered module (`are list`):
+tooling. Highlights per platform (the full, generated list is [docs/modules.md](docs/modules.md); or run `are list`):
 
 | Platform | Modules |
 |----------|---------|
