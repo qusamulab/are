@@ -1,9 +1,8 @@
 import { findingKit } from "../../core/finding.js";
 import type { DefenseModule, Finding, Target } from "../../core/types.js";
-import { emitProtect, inspectTarget } from "../../engine/scan.js";
-import { extractStrings, loadArtifact } from "../../formats/artifact.js";
+import { emitProtect, inspectTarget, loadFirmware, rootfsFiles, type FirmwareView } from "../../engine/scan.js";
+import { extractStrings, looksTextual } from "../../formats/artifact.js";
 import { binaryFacts } from "../../formats/binfacts.js";
-import { decodeFirmware } from "../../formats/firmware.js";
 
 /**
  * Embedded — debug & service surface left in the image.
@@ -12,6 +11,10 @@ import { decodeFirmware } from "../../formats/firmware.js";
  * password hashes (or none at all), debug services (telnetd, gdbserver), an
  * interruptible U-Boot console, unstripped symbols and leaked build-host paths.
  * Evidence is reported without the sensitive values themselves.
+ *
+ * When the image holds a SquashFS/CramFS rootfs, its text files (/etc/shadow,
+ * inittab, init scripts, CGI handlers) are read too: they are compressed, so
+ * the raw image's strings never show them.
  */
 
 const ID = "embedded.debug-surface";
@@ -31,45 +34,74 @@ const AUTOBOOT_PROMPT = /Hit any key to stop autoboot|Press SPACE to abort autob
 const AUTOBOOT_LOCKED = /bootdelay=-2\b|bootstopkey|bootstopkeysha256|CONFIG_AUTOBOOT_KEYED|autoboot_keyed/i;
 const BUILD_PATH = /(?:\/home\/[\w.-]+\/|\/Users\/[\w.-]+\/|[A-Za-z]:\\Users\\[^\\\s]+\\)[\w./\\-]{3,}/g;
 
-/** Findings from an image's strings and (for ELF) header facts. Exported for tests. */
-export function assessDebugSurface(image: Buffer): Finding[] {
-  const text = extractStrings(image);
-  const findings: Finding[] = [];
+/** A readable text from inside the image (a carved rootfs file). */
+export interface TextSource {
+  /** Where it came from, e.g. "squashfs@0x40000:/etc/shadow". */
+  where: string;
+  text: string;
+}
 
-  const empty: string[] = [];
-  const hashed: string[] = [];
-  for (const m of text.matchAll(ACCOUNT)) {
-    const [, user, pw] = m;
-    if (pw === "") empty.push(user);
-    else if (HASH.test(pw)) hashed.push(user);
+const MAX_ROOTFS_TEXT = 1024 * 1024;
+
+/** Text files of the carved rootfs, for {@link assessDebugSurface}. */
+export function rootfsTexts(view: FirmwareView): TextSource[] {
+  const out: TextSource[] = [];
+  for (const f of rootfsFiles(view)) {
+    if (f.entry.size === 0 || f.entry.size > MAX_ROOTFS_TEXT) continue;
+    const bytes = f.entry.read();
+    if (bytes && looksTextual(bytes)) out.push({ where: f.name, text: bytes.toString("utf8") });
   }
-  if (empty.length) {
+  return out;
+}
+
+/** Findings from an image's strings, its rootfs text files and (for ELF) header facts. Exported for tests. */
+export function assessDebugSurface(image: Buffer, rootfs: TextSource[] = []): Finding[] {
+  // Rootfs files first, so evidence names the file whenever one matches.
+  const sources: TextSource[] = [...rootfs, { where: "", text: extractStrings(image) }];
+  const text = sources.map((s) => s.text).join("\n");
+  const findings: Finding[] = [];
+  const at = (where: string) => (where ? ` (${where})` : "");
+
+  // user → where it was seen; the first source naming a user wins.
+  const empty = new Map<string, string>();
+  const hashed = new Map<string, string>();
+  for (const src of sources) {
+    for (const m of src.text.matchAll(ACCOUNT)) {
+      const [, user, pw] = m;
+      if (pw === "" && !empty.has(user)) empty.set(user, src.where);
+      else if (HASH.test(pw) && !hashed.has(user)) hashed.set(user, src.where);
+    }
+  }
+  if (empty.size) {
     findings.push(
       kit.make({
         suffix: "empty-password",
-        title: `Accounts with no password (${[...new Set(empty)].length})`,
+        title: `Accounts with no password (${empty.size})`,
         severity: "critical",
         description: "passwd/shadow-style entries with an empty password field: anyone reaching a login (UART, telnet, ssh) gets in.",
-        evidence: [...new Set(empty)].slice(0, 10).map((u) => `user "${u}"`),
+        evidence: [...empty].slice(0, 10).map(([u, w]) => `user "${u}"${at(w)}`),
         remediation: "Lock these accounts (`*` or `!`), or remove local logins from production images.",
       }),
     );
   }
-  if (hashed.length) {
+  if (hashed.size) {
     findings.push(
       kit.make({
         suffix: "password-hashes",
-        title: `Password hashes in the image (${[...new Set(hashed)].length} account(s))`,
+        title: `Password hashes in the image (${hashed.size} account(s))`,
         severity: "high",
         description:
           "Account entries carry password hashes. They are cracked offline; a shared default password then opens every unit in the field. (Hashes are not echoed here.)",
-        evidence: [...new Set(hashed)].slice(0, 10).map((u) => `user "${u}" — hash redacted`),
+        evidence: [...hashed].slice(0, 10).map(([u, w]) => `user "${u}"${at(w)} — hash redacted`),
         remediation: "Don't ship fixed credentials: provision per-device secrets at manufacturing, or disable password logins.",
       }),
     );
   }
 
-  const services = SERVICES.filter(([, re]) => re.test(text)).map(([name]) => name);
+  const services = SERVICES.flatMap(([name, re]) => {
+    const src = sources.find((s) => re.test(s.text));
+    return src ? [`${name}${at(src.where)}`] : [];
+  });
   if (services.length) {
     findings.push(
       kit.make({
@@ -148,7 +180,8 @@ export const embeddedDebugSurface: DefenseModule = {
   id: ID,
   name: "Firmware debug & service surface",
   platform: "embedded",
-  description: "Finds empty/hashed account passwords, debug services, an interruptible bootloader, unstripped ELF symbols and build paths in a firmware image.",
+  description:
+    "Finds empty/hashed account passwords, debug services, an interruptible bootloader, unstripped ELF symbols and build paths in a firmware image and its carved SquashFS/CramFS rootfs.",
   threats: THREATS,
 
   appliesTo: (t: Target) => t.platform === "embedded",
@@ -157,7 +190,8 @@ export const embeddedDebugSurface: DefenseModule = {
     const t = await inspectTarget(target.path);
     if (!t.exists) return [kit.targetMissing(target.path)];
     if (t.isDirectory) return [kit.needsArtifact("Point ARE at the firmware image (.bin/.hex/.uf2/.img or an ELF).")];
-    return assessDebugSurface(decodeFirmware(await loadArtifact(target.path)).image);
+    const view = await loadFirmware(target.path);
+    return assessDebugSurface(view.decoded.image, rootfsTexts(view));
   },
 
   protect: emitProtect(ID, {

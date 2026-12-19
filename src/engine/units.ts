@@ -1,7 +1,8 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { readArtifactUnits, type ArtifactKind, type ScanUnit } from "../formats/artifact.js";
+import { extractStrings, looksTextual, readArtifactUnits, type ArtifactKind, type ScanUnit } from "../formats/artifact.js";
 import type { Target } from "../core/types.js";
+import { loadFirmware, rootfsFiles } from "./firmware.js";
 import { memo } from "./session.js";
 import { inspectTarget } from "./target.js";
 import { walkKey, walkSource, type WalkOptions } from "./walk.js";
@@ -73,6 +74,26 @@ export async function scanSource(root: string, indicators: string[], options: Wa
   return matchUnits(units, indicators);
 }
 
+const MAX_ROOTFS_UNIT_BYTES = 16 * 1024 * 1024;
+
+/**
+ * A firmware image's units: the image's own strings plus one unit per file of
+ * every carved SquashFS/CramFS (text as-is, binaries as extracted strings), so
+ * indicator and secret scans see /etc, init scripts and daemons that are
+ * compressed — and therefore invisible — in the raw image.
+ */
+async function firmwareUnits(targetPath: string): Promise<ScanUnit[]> {
+  const view = await loadFirmware(targetPath);
+  const units: ScanUnit[] = [{ name: path.basename(targetPath), text: extractStrings(view.decoded.image) }];
+  for (const f of rootfsFiles(view)) {
+    if (f.entry.size === 0 || f.entry.size > MAX_ROOTFS_UNIT_BYTES) continue;
+    const bytes = f.entry.read();
+    if (!bytes) continue;
+    units.push({ name: f.name, text: looksTextual(bytes) ? bytes.toString("utf8") : extractStrings(bytes) });
+  }
+  return units;
+}
+
 export interface LoadedUnits {
   kind: ArtifactKind | "missing";
   scannable: boolean;
@@ -97,6 +118,7 @@ export function loadTargetUnits(target: Target, options: WalkOptions = {}): Prom
     }
     if (kind === "unknown") return { kind, scannable: false, units: [] };
     try {
+      if (kind === "firmware") return { kind, scannable: true, units: await firmwareUnits(target.path) };
       return { kind, scannable: true, units: await readArtifactUnits(target.path, kind, { includeResources: options.includeResources }) };
     } catch (err) {
       return { kind, scannable: false, units: [], hint: err instanceof Error ? err.message : String(err) };

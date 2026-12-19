@@ -1,8 +1,7 @@
 import { findingKit, protectHint } from "../../core/finding.js";
 import type { DefenseModule, Finding, Target } from "../../core/types.js";
-import { emitProtect, inspectTarget } from "../../engine/scan.js";
-import { loadArtifact } from "../../formats/artifact.js";
-import { decodeFirmware, entropyProfile, findEmbedded, type Embedded } from "../../formats/firmware.js";
+import { emitProtect, inspectTarget, loadFirmware, rootfsSummary } from "../../engine/scan.js";
+import { entropyProfile, findEmbedded, type Embedded } from "../../formats/firmware.js";
 
 /**
  * Embedded — firmware image confidentiality.
@@ -26,10 +25,13 @@ const hex = (n: number) => `0x${n.toString(16)}`;
 const pct = (r: number) => `${Math.round(r * 100)}%`;
 const at = (list: Embedded[]) => list.slice(0, 12).map((e) => `${e.kind} @ ${hex(e.offset)}`);
 
-/** Findings for one decoded image. Exported for tests. */
-export function assessImage(image: Buffer, encoding: string): Finding[] {
+/**
+ * Findings for one decoded image. `carved` lists what extracting its
+ * filesystems actually yielded (see `rootfsSummary`), turning "a SquashFS
+ * magic is visible" into "N files came out of it". Exported for tests.
+ */
+export function assessImage(image: Buffer, encoding: string, embedded: Embedded[] = findEmbedded(image), carved: string[] = []): Finding[] {
   const profile = entropyProfile(image);
-  const embedded = findEmbedded(image);
   const summary = `${encoding} image, ${image.length} B, ${profile.blocks} non-blank block(s), mean ${profile.mean.toFixed(2)} bits/byte, ${pct(profile.lowRatio)} low / ${pct(profile.highRatio)} high entropy`;
   if (profile.blocks === 0) return [kit.info("blank", "Image is blank", "Every block is erased (0xFF) or zero padding.", [summary])];
 
@@ -57,7 +59,8 @@ export function assessImage(image: Buffer, encoding: string): Finding[] {
         title: `Extractable filesystem/kernel containers (${extractable.length})`,
         severity: "medium",
         description: "Well-known containers sit in the image unencrypted; `binwalk -e` or `unblob` carves them out and mounts them, exposing the full file tree.",
-        evidence: at(extractable),
+        // A carved filesystem's summary replaces its bare "kind @ offset" line.
+        evidence: [...at(extractable).filter((line) => !carved.some((c) => c.startsWith(`${line} (`))), ...carved],
         remediation: "Encrypt the payload (not just sign it) so containers are not visible in the update image.",
       }),
     );
@@ -127,8 +130,8 @@ export const embeddedFirmwareEncryption: DefenseModule = {
     const t = await inspectTarget(target.path);
     if (!t.exists) return [kit.targetMissing(target.path)];
     if (t.isDirectory) return [kit.needsArtifact("Point ARE at the firmware image (.bin/.hex/.uf2/.img or an ELF) you ship or put in OTA updates.")];
-    const decoded = decodeFirmware(await loadArtifact(target.path));
-    return assessImage(decoded.image, decoded.encoding);
+    const view = await loadFirmware(target.path);
+    return assessImage(view.decoded.image, view.decoded.encoding, view.embedded, rootfsSummary(view));
   },
 
   protect: emitProtect(ID, {

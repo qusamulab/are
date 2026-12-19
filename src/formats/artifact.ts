@@ -83,6 +83,9 @@ const EXT_KIND: Record<string, ArtifactKind> = {
   ".bin": "firmware",
   ".rom": "firmware",
   ".trx": "firmware",
+  ".squashfs": "firmware",
+  ".sqfs": "firmware",
+  ".cramfs": "firmware",
 };
 
 /** Members worth extracting strings from, by kind. */

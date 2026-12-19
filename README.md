@@ -55,7 +55,7 @@ tooling. Highlights per platform (the full, generated list is [docs/modules.md](
 | **macOS** | `anti-debug`, `symbol-exposure`, `codesign-check` |
 | **Windows** | `anti-debug`, `integrity-check`, `dotnet-obfuscation-check` |
 | **web** | `sourcemap-exposure`, `js-obfuscation-check`, `devtools-detection` |
-| **embedded** | `firmware-encryption` (entropy, carvable filesystems), `debug-surface` (accounts, telnetd, U-Boot console), `secure-boot`, `debug-port-lockdown` |
+| **embedded** | `firmware-encryption` (entropy, carvable filesystems), `rootfs-exposure` (carves SquashFS/CramFS: baked-in keys, debug tools, setuid), `debug-surface` (accounts, telnetd, U-Boot console), `secure-boot`, `debug-port-lockdown` |
 | **common** | `hook-detection`, `value-encryption`, `kagura-obfuscation` |
 
 ### Toolbelt — integrating real hardening tools
@@ -126,7 +126,7 @@ are diagnose ./MyApp.ipa                # → ios
 are diagnose ./game.exe                 # → windows (PE strings)
 are diagnose ./libnative.so             # → ELF strings
 are diagnose ./entry-default-signed.hap # → harmonyos (module.json, .abc, libs/*.so)
-are diagnose ./firmware.bin             # → embedded (also .hex/.uf2/.img; entropy, carvable filesystems)
+are diagnose ./firmware.bin             # → embedded (also .hex/.uf2/.img/.squashfs; entropy, carves the rootfs)
 
 # Prove pinning works: record the device side of a session through mitmproxy/Burp as pcap
 are pinning ./mitm.pcap --fail-on-bypass          # per host: bypassed / enforced / inconclusive
@@ -176,13 +176,14 @@ During development you can skip the build step with `npm run dev -- <args>`
 Implemented and usable end-to-end:
 
 - **All four pillars** — `diagnose`, `protect`, `verify`, `monitor` — plus `list`, `tools`, `pinning` and `diff`.
-- **51 modules** across Android, iOS, HarmonyOS, macOS, Windows, web, embedded
+- **52 modules** across Android, iOS, HarmonyOS, macOS, Windows, web, embedded
   and common, each with `diagnose` and (where it applies) `protect`.
 - **Source *and* packaged-artifact inspection** — point ARE at a source/build
   tree or straight at a `.apk`/`.aab`/`.ipa`/`.hap`/`.exe`/`.dll`/Mach-O/`.so`
   or a firmware image (`.bin`/`.hex`/`.uf2`/`.img`); a dependency-free ZIP reader
-  + strings scanner inspects the relevant members, and the platform is
-  auto-detected from the artifact.
+  + strings scanner inspects the relevant members, SquashFS/CramFS root
+  filesystems are carved out of firmware so file-level checks run on them, and
+  the platform is auto-detected from the artifact.
 - **Capture-based pinning evidence** — `are pinning` / `diagnose --capture` read a
   pcap/pcapng recorded through an intercepting proxy and decide, per host, whether
   the app's traffic flowed through it. Plaintext TLS framing only; nothing is decrypted.

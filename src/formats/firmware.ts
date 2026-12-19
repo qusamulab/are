@@ -1,4 +1,7 @@
+import { isCramfs, readCramfs } from "./cramfs.js";
 import { sniffFirmwareHeader } from "./magic.js";
+import { DEFAULT_CARVE_LIMITS, type CarveLimits, type CarvedFs } from "./rootfs.js";
+import { isSquashfs, readSquashfs } from "./squashfs.js";
 
 /**
  * Firmware image decoding and layout facts.
@@ -202,4 +205,27 @@ export function findEmbedded(buf: Buffer): Embedded[] {
     }
   }
   return out.sort((a, b) => a.offset - b.offset);
+}
+
+const MAX_CARVED_FILESYSTEMS = 8;
+
+/**
+ * Carve every SquashFS / CramFS found in a decoded image (`binwalk -e`), so
+ * file-level checks can run on the extracted rootfs. Filesystems that are
+ * found but can't be read (unsupported codec, corruption) are returned with
+ * `error` set rather than dropped: "there is a rootfs here we couldn't open" is
+ * itself worth reporting.
+ */
+export function carveFilesystems(image: Buffer, embedded: Embedded[] = findEmbedded(image), limits: CarveLimits = DEFAULT_CARVE_LIMITS): CarvedFs[] {
+  const out: CarvedFs[] = [];
+  for (const e of embedded) {
+    if (out.length >= MAX_CARVED_FILESYSTEMS) break;
+    // Only plausible superblocks: a stray "hsqs" in random data is not a filesystem.
+    if (e.kind === "SquashFS" && isSquashfs(image, e.offset)) {
+      out.push(readSquashfs(image, e.offset, limits));
+    } else if (e.kind === "CramFS" && isCramfs(image, e.offset)) {
+      out.push(readCramfs(image, e.offset, limits));
+    }
+  }
+  return out;
 }
