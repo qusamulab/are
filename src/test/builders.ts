@@ -1,4 +1,4 @@
-import { deflateRawSync } from "node:zlib";
+import { deflateRawSync, deflateSync } from "node:zlib";
 /**
  * Byte-level fixture builders for tests. Each produces the smallest valid
  * structure the corresponding ARE parser needs, so tests exercise real parsing
@@ -548,4 +548,238 @@ export function makePcapng(frames: Buffer[]): Buffer {
     return block(6, Buffer.concat([h, f]));
   });
   return Buffer.concat([block(0x0a0d0d0a, shb), block(1, idb), ...epbs]);
+}
+
+// ── Filesystem images (SquashFS 4.0 gzip, CramFS) ──────────────────────────
+
+/** A file tree for filesystem builders: string/Buffer = file, object = directory, `{ link }` = symlink. */
+export type FsTree = { [name: string]: string | Buffer | FsTree | { link: string } | { data: string | Buffer; mode: number } };
+
+type FsNode =
+  | { kind: "dir"; mode: number; children: [string, FsNode][] }
+  | { kind: "file"; mode: number; data: Buffer }
+  | { kind: "link"; target: string };
+
+function toNode(v: FsTree[string]): FsNode {
+  if (typeof v === "string" || Buffer.isBuffer(v)) return { kind: "file", mode: 0o644, data: Buffer.from(v) };
+  if ("link" in v && typeof v.link === "string") return { kind: "link", target: v.link };
+  if ("data" in v && "mode" in v && typeof v.mode === "number") return { kind: "file", mode: v.mode, data: Buffer.from(v.data as string | Buffer) };
+  return { kind: "dir", mode: 0o755, children: Object.keys(v).sort().map((k) => [k, toNode((v as FsTree)[k])]) };
+}
+
+/** Uncompressed metadata stream (blocks of ≤ 8192 bytes) with SquashFS-style refs. */
+class MetaWriter {
+  private blocks: Buffer[] = [];
+  private cur: number[] = [];
+  /** Position (block start offset, offset within block) the next write lands at. */
+  pos(): { block: number; off: number } {
+    return { block: this.blocks.reduce((n, b) => n + b.length, 0), off: this.cur.length };
+  }
+  write(b: Buffer): void {
+    for (const byte of b) {
+      this.cur.push(byte);
+      if (this.cur.length === 8192) this.flush();
+    }
+  }
+  private flush(): void {
+    const h = Buffer.alloc(2);
+    h.writeUInt16LE(0x8000 | this.cur.length);
+    this.blocks.push(Buffer.concat([h, Buffer.from(this.cur)]));
+    this.cur = [];
+  }
+  finish(): Buffer {
+    if (this.cur.length) this.flush();
+    return Buffer.concat(this.blocks);
+  }
+}
+
+/**
+ * Minimal SquashFS 4.0 image: gzip data blocks (4 KiB), no fragments,
+ * uncompressed metadata. Enough to exercise every code path the reader uses
+ * for real images except fragments (covered by the mksquashfs conformance test).
+ */
+export function makeSquashfs(tree: FsTree): Buffer {
+  const BS = 4096;
+  const data: Buffer[] = [];
+  let dataEnd = 96;
+  const inodes = new MetaWriter();
+  const dirs = new MetaWriter();
+  let ino = 0;
+
+  const header = (type: number, mode: number) => {
+    const h = Buffer.alloc(16);
+    h.writeUInt16LE(type, 0);
+    h.writeUInt16LE(mode, 2);
+    h.writeUInt32LE(++ino, 12);
+    return h;
+  };
+  const emit = (node: FsNode, parentIno: number): { ref: bigint; type: number; ino: number } => {
+    if (node.kind === "file") {
+      const start = dataEnd;
+      const sizes: number[] = [];
+      for (let o = 0; o < node.data.length; o += BS) {
+        const z = deflateSync(node.data.subarray(o, o + BS));
+        data.push(z);
+        dataEnd += z.length;
+        sizes.push(z.length);
+      }
+      const p = inodes.pos();
+      const h = header(2, node.mode);
+      const b = Buffer.alloc(16 + sizes.length * 4);
+      b.writeUInt32LE(start, 0);
+      b.writeUInt32LE(0xffffffff, 4);
+      b.writeUInt32LE(0, 8);
+      b.writeUInt32LE(node.data.length, 12);
+      sizes.forEach((s, i) => b.writeUInt32LE(s, 16 + i * 4));
+      inodes.write(Buffer.concat([h, b]));
+      return { ref: (BigInt(p.block) << 16n) | BigInt(p.off), type: 2, ino };
+    }
+    if (node.kind === "link") {
+      const p = inodes.pos();
+      const h = header(3, 0o777);
+      const t = Buffer.from(node.target);
+      const b = Buffer.alloc(8);
+      b.writeUInt32LE(1, 0);
+      b.writeUInt32LE(t.length, 4);
+      inodes.write(Buffer.concat([h, b, t]));
+      return { ref: (BigInt(p.block) << 16n) | BigInt(p.off), type: 3, ino };
+    }
+    const kids = node.children.map(([name, child]) => ({ name, ...emit(child, 0) }));
+    const listing = dirs.pos();
+    let size = 0;
+    for (const k of kids) {
+      const block = Number(k.ref >> 16n);
+      const hdr = Buffer.alloc(12);
+      hdr.writeUInt32LE(0, 0); // count - 1
+      hdr.writeUInt32LE(block, 4);
+      hdr.writeUInt32LE(k.ino, 8);
+      const name = Buffer.from(k.name);
+      const ent = Buffer.alloc(8);
+      ent.writeUInt16LE(Number(k.ref & 0xffffn), 0);
+      ent.writeInt16LE(0, 2);
+      ent.writeUInt16LE(k.type, 4);
+      ent.writeUInt16LE(name.length - 1, 6);
+      dirs.write(Buffer.concat([hdr, ent, name]));
+      size += 20 + name.length;
+    }
+    const p = inodes.pos();
+    const h = header(1, node.mode);
+    const b = Buffer.alloc(16);
+    b.writeUInt32LE(listing.block, 0);
+    b.writeUInt32LE(2 + kids.filter((k) => k.type === 1).length, 4);
+    b.writeUInt16LE(size + 3, 8);
+    b.writeUInt16LE(listing.off, 10);
+    b.writeUInt32LE(parentIno, 12);
+    inodes.write(Buffer.concat([h, b]));
+    return { ref: (BigInt(p.block) << 16n) | BigInt(p.off), type: 1, ino };
+  };
+
+  const root = emit(toNode(tree), 0);
+  const inodeTable = inodes.finish();
+  const dirTable = dirs.finish();
+  const inodeStart = dataEnd;
+  const dirStart = inodeStart + inodeTable.length;
+  const idMeta = Buffer.from([0x04, 0x80, 0, 0, 0, 0]); // one uncompressed block holding uid 0
+  const idMetaStart = dirStart + dirTable.length;
+  const idTableStart = idMetaStart + idMeta.length;
+  const idTable = Buffer.alloc(8);
+  idTable.writeBigUInt64LE(BigInt(idMetaStart));
+  const total = idTableStart + 8;
+
+  const sb = Buffer.alloc(96);
+  sb.write("hsqs", 0, "latin1");
+  sb.writeUInt32LE(ino, 4);
+  sb.writeUInt32LE(BS, 12);
+  sb.writeUInt32LE(0, 16); // fragments
+  sb.writeUInt16LE(1, 20); // gzip
+  sb.writeUInt16LE(12, 22); // log2(BS)
+  sb.writeUInt16LE(0x0002 | 0x0010, 24); // uncompressed inodes... (flags are informational)
+  sb.writeUInt16LE(1, 26);
+  sb.writeUInt16LE(4, 28);
+  sb.writeUInt16LE(0, 30);
+  sb.writeBigUInt64LE(root.ref, 32);
+  sb.writeBigUInt64LE(BigInt(total), 40);
+  sb.writeBigUInt64LE(BigInt(idTableStart), 48);
+  sb.writeBigUInt64LE(0xffffffffffffffffn, 56);
+  sb.writeBigUInt64LE(BigInt(inodeStart), 64);
+  sb.writeBigUInt64LE(BigInt(dirStart), 72);
+  sb.writeBigUInt64LE(BigInt(idTableStart), 80);
+  sb.writeBigUInt64LE(0xffffffffffffffffn, 88);
+  return Buffer.concat([sb, ...data, inodeTable, dirTable, idMeta, idTable]);
+}
+
+/** Minimal little-endian CramFS image (zlib pages, standard block pointers). */
+export function makeCramfs(tree: FsTree): Buffer {
+  const PAGE = 4096;
+  const chunks: Buffer[] = [];
+  let len = 0;
+  const alloc = (n: number) => {
+    const at = len;
+    const b = Buffer.alloc(n);
+    chunks.push(b);
+    len += n;
+    return { at, b };
+  };
+  const pad4 = () => {
+    if (len % 4) alloc(4 - (len % 4));
+  };
+  const inodeBytes = (mode: number, size: number, nameLen: number, offset: number) => {
+    const b = Buffer.alloc(12);
+    b.writeUInt16LE(mode, 0);
+    b.writeUInt32LE(size & 0xffffff, 4);
+    b.writeUInt32LE(((offset / 4) << 6) | (nameLen / 4), 8);
+    return b;
+  };
+  const writeData = (data: Buffer): number => {
+    pad4();
+    const pages = Math.ceil(data.length / PAGE);
+    const table = alloc(pages * 4);
+    for (let i = 0; i < pages; i++) {
+      alloc(0);
+      const z = deflateSync(data.subarray(i * PAGE, (i + 1) * PAGE));
+      const { b } = alloc(z.length);
+      z.copy(b);
+      table.b.writeUInt32LE(len, i * 4);
+    }
+    return table.at;
+  };
+  const MODE = { dir: 0o040000, file: 0o100000, link: 0o120000 };
+  const writeDir = (node: Extract<FsNode, { kind: "dir" }>): { offset: number; size: number } => {
+    if (node.children.length === 0) return { offset: 0, size: 0 }; // as mkcramfs writes empty dirs
+    pad4();
+    const names = node.children.map(([n]) => {
+      const b = Buffer.from(n);
+      return Buffer.concat([b, Buffer.alloc((4 - (b.length % 4)) % 4)]);
+    });
+    const size = names.reduce((s, n) => s + 12 + n.length, 0);
+    const region = alloc(size);
+    let p = 0;
+    node.children.forEach(([, child], i) => {
+      let ino: Buffer;
+      if (child.kind === "dir") {
+        const sub = writeDir(child);
+        ino = inodeBytes(MODE.dir | child.mode, sub.size, names[i].length, sub.offset);
+      } else if (child.kind === "file") {
+        ino = inodeBytes(MODE.file | child.mode, child.data.length, names[i].length, child.data.length ? writeData(child.data) : 0);
+      } else {
+        const t = Buffer.from(child.target);
+        ino = inodeBytes(MODE.link | 0o777, t.length, names[i].length, writeData(t));
+      }
+      ino.copy(region.b, p);
+      names[i].copy(region.b, p + 12);
+      p += 12 + names[i].length;
+    });
+    return { offset: region.at, size };
+  };
+
+  const sb = alloc(76);
+  const root = toNode(tree) as Extract<FsNode, { kind: "dir" }>;
+  const r = writeDir(root);
+  inodeBytes(MODE.dir | 0o755, r.size, 0, r.offset).copy(sb.b, 64);
+  sb.b.writeUInt32LE(0x28cd3d45, 0);
+  sb.b.writeUInt32LE(len, 4);
+  sb.b.writeUInt32LE(0x3, 8);
+  sb.b.write("Compressed ROMFS", 16, "latin1");
+  sb.b.write("Compressed", 48, "latin1");
+  return Buffer.concat(chunks);
 }

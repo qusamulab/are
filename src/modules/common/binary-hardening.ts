@@ -3,7 +3,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { isNativeKind, isZipKind, loadArtifact, openZip } from "../../formats/artifact.js";
 import { binaryFacts, binaryFormat, type BinaryFacts } from "../../formats/binfacts.js";
-import { emitFiles, inspectTarget, walkSource } from "../../engine/scan.js";
+import { emitFiles, inspectTarget, loadFirmware, rootfsFiles, walkSource } from "../../engine/scan.js";
 import { recommend } from "../../toolbelt/index.js";
 import { NATIVE_PLATFORMS, type DefenseModule, type Finding, type ProtectOptions, type ProtectResult, type Severity, type Target } from "../../core/types.js";
 
@@ -12,7 +12,8 @@ import { NATIVE_PLATFORMS, type DefenseModule, type Finding, type ProtectOptions
  *
  * Reads the headers of every native binary in the target (the .so files inside
  * an APK, the Mach-O executables/frameworks inside an IPA, a PE/Mach-O/ELF
- * directly, or binaries found in a build directory) and reports the facts an
+ * directly, the ELFs of a firmware image's carved rootfs, or binaries found in
+ * a build directory) and reports the facts an
  * attacker's first `checksec`/Ghidra pass would: unstripped symbols, missing
  * PIE/NX/canaries/RELRO/CFG, absent code signatures, debug entitlements and
  * leaked PDB paths.
@@ -76,6 +77,15 @@ async function collectBinaries(target: Target): Promise<NamedFacts[] | null> {
 
   if (isNativeKind(kind)) {
     add(path.basename(target.path), await loadArtifact(target.path));
+  }
+  if (kind === "firmware") {
+    // Executables and libraries of the carved SquashFS/CramFS rootfs.
+    for (const f of rootfsFiles(await loadFirmware(target.path))) {
+      if (out.length >= MAX_BINARIES) break;
+      if (f.entry.size < 64 || f.entry.size > MAX_BINARY_BYTES) continue;
+      const buf = f.entry.read();
+      if (buf && binaryFormat(buf)) add(f.name, buf);
+    }
   }
   return out;
 }
@@ -227,11 +237,11 @@ export const commonBinaryHardening: DefenseModule = {
   name: "Native binary hardening",
   platform: "common",
   description:
-    "Reads ELF/Mach-O/PE headers for stripped symbols, PIE, NX, canaries, RELRO, CFG, code signatures and debug entitlements.",
+    "Reads ELF/Mach-O/PE headers (including every binary in a firmware rootfs) for stripped symbols, PIE, NX, canaries, RELRO, CFG, code signatures and debug entitlements.",
   threats: THREATS,
 
   appliesTo(target: Target): boolean {
-    return NATIVE_PLATFORMS.has(target.platform);
+    return NATIVE_PLATFORMS.has(target.platform) || target.platform === "embedded";
   },
 
   async diagnose(target: Target): Promise<Finding[]> {
@@ -243,7 +253,7 @@ export const commonBinaryHardening: DefenseModule = {
         kit.info(
           "no-binaries",
           "No native binaries found",
-          "No ELF/Mach-O/PE binaries were found. Point ARE at a built artifact (.apk/.ipa/.hap/.exe/.so) or a build output directory to check binary hardening.",
+          "No ELF/Mach-O/PE binaries were found. Point ARE at a built artifact (.apk/.ipa/.hap/.exe/.so, a Linux firmware image) or a build output directory to check binary hardening.",
         ),
       ];
     }

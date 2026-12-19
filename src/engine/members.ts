@@ -1,6 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { isNativeKind, isZipKind, loadArtifact, openZip, type ArtifactKind } from "../formats/artifact.js";
+import { loadFirmware, rootfsFiles } from "./firmware.js";
 import { memo } from "./session.js";
 import { inspectTarget } from "./target.js";
 import { walkSource } from "./walk.js";
@@ -50,7 +51,18 @@ export function listMembers(targetPath: string): Promise<MemberListing | null> {
         members: zip.entries.filter((e) => !e.name.endsWith("/")).map((e) => ({ name: e.name, read: () => zip.readEntry(e) })),
       };
     }
-    if (isNativeKind(kind) || kind === "firmware") {
+    if (kind === "firmware") {
+      // The image itself, then every file of the carved rootfs ("squashfs@0x40000:/bin/busybox").
+      const view = await loadFirmware(targetPath);
+      return {
+        kind,
+        members: [
+          { name: path.basename(targetPath), read: () => Promise.resolve(view.decoded.image) },
+          ...rootfsFiles(view).map((f) => ({ name: f.name, read: () => Promise.resolve(f.entry.read()) })),
+        ],
+      };
+    }
+    if (isNativeKind(kind)) {
       return { kind, members: [{ name: path.basename(targetPath), read: () => loadArtifact(targetPath).catch(() => null) }] };
     }
     return { kind, members: [] };

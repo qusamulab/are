@@ -30,6 +30,7 @@ import { commonValueEncryption } from "./common/value-encryption.js";
 import { embeddedDebugPortLockdown } from "./embedded/debug-port-lockdown.js";
 import { embeddedDebugSurface } from "./embedded/debug-surface.js";
 import { embeddedFirmwareEncryption } from "./embedded/firmware-encryption.js";
+import { embeddedRootfsExposure } from "./embedded/rootfs-exposure.js";
 import { embeddedSecureBoot } from "./embedded/secure-boot.js";
 import { harmonyosAppConfig } from "./harmonyos/app-config.js";
 import { harmonyosArkguardObfuscation } from "./harmonyos/arkguard-obfuscation.js";
@@ -107,6 +108,7 @@ export const BUILTIN_MODULES: readonly DefenseModule[] = [
   // Embedded — countering binwalk / flash dumps / debug probes.
   embeddedFirmwareEncryption,
   embeddedDebugSurface,
+  embeddedRootfsExposure,
   embeddedSecureBoot,
   embeddedDebugPortLockdown,
 

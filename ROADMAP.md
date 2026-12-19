@@ -24,7 +24,7 @@ Each ARE analysis vector maps to something REA actually does:
 | JavaScript / sourceMaps / Electron / CDP | web source-map/obfuscation/devtools/secret-leak |
 | il2cpp / flutter / wasm | Unity/Flutter/Wasm exposure |
 | Ark bytecode / hdc | HarmonyOS app config, ArkGuard coverage, pinning |
-| binwalk / flash dumps / JTAG | firmware encryption, debug surface, secure boot, debug-port lockdown |
+| binwalk / flash dumps / JTAG | firmware encryption, rootfs carving & exposure, debug surface, secure boot, debug-port lockdown |
 | mitmproxy / Burp (dynamic) | capture-based pinning evidence (`are pinning`, `diagnose --capture`) |
 
 ---
@@ -118,7 +118,7 @@ authoritative rather than heuristic.
 - [x] `are diff` (text / JSON / Markdown, `--fail-on-regression`) and MCP `are_diff`.
 - [x] Engine refactor: per-run scan sessions (shared target reads, scoped exclusions), single platform/severity definitions, `findingKit`, shared project loading for CLI + MCP.
 - [ ] Real HAP fixtures (needs DevEco/hvigor) and a real-device pcap in `tests/conformance`.
-- [ ] Firmware: carve and recurse into SquashFS/CramFS so file-level modules run on the extracted rootfs.
+- [x] Firmware: carve SquashFS (gzip/xz/lzma/lzo/lz4/zstd) and CramFS in-process; the rootfs feeds every unit/member-based module, plus new `embedded.rootfs-exposure` (baked-in keys, debug tools, setuid, world-writable). Conformance against real `mksquashfs`/`xz`.
 
 ---
 

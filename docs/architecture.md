@@ -4,10 +4,11 @@
 src/
   core/       types, finding kit, registry, version — the vocabulary; imports nothing
   formats/    container & binary parsers          — zip, magic, strings, APK/IPA/HAP, AXML, DEX, ELF/Mach-O/PE,
-                                                    asar, wasm, .NET, JSON5, HarmonyOS config, firmware, pcap, TLS
+                                                    asar, wasm, .NET, JSON5, HarmonyOS config, firmware,
+                                                    SquashFS/CramFS (+ xz/LZMA, LZ4, LZO decoders), pcap, TLS
   analysis/   content analysers                   — secrets (redacted), CSP
   ci/         config, project, gate, diff, plugins, init, report — everything CI-facing
-  engine/     target resolution, scan sessions, walking, units, members, presence factory, diagnose
+  engine/     target resolution, scan sessions, walking, units, members, firmware view (carved rootfs), presence factory, diagnose
   toolbelt/   catalog of external hardening tools, linked to module ids
   monitor/    events, auth/signing, severity+anomalies, forwarding, dashboard
   protect/    module selection + run, WIRING.md
@@ -44,7 +45,8 @@ A layer may import only the layers below it. Enforced by `src/architecture.test.
 ## Scan sessions
 `diagnose()` runs every module inside `withScanSession()` (`engine/session.ts`,
 AsyncLocalStorage). Within a session `inspectTarget`, `loadTargetUnits`,
-`scanSource` and `listMembers` are memoised, so a 50-module run reads, unzips and
+`scanSource`, `listMembers` and `loadFirmware` (decoded image + carved
+SquashFS/CramFS) are memoised, so a 50-module run reads, unzips and
 string-extracts the target once; the ZIP inflation budget counts each entry only
 on its first read. The session also carries the run's excluded paths (reports and
 baselines it writes/reads), replacing what used to be process-global state.
