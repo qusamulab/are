@@ -7,7 +7,7 @@
  *   target.ts    "what is this path?" (memoised stat + kind detection)
  *   session.ts   per-run cache and exclusions
  *   emit.ts      writing protect output
- *   presence.ts  the `presenceModule` factory and `guardTarget`
+ *   presence.ts  the `presenceModule` factory and `requireSourceDir`
  *   firmware.ts  a firmware image opened once: decoded bytes + carved rootfs
  */
 
@@ -25,6 +25,6 @@ export {
 export { inspectTarget, type TargetInfo } from "./target.js";
 export { withScanSession, memo, type ScanSessionOptions } from "./session.js";
 export { emitFiles, emitProtect, type EmitSpec } from "./emit.js";
-export { guardTarget, presenceModule, type PresenceModuleConfig } from "./presence.js";
+export { guardTarget, presenceModule, requireSourceDir, type PresenceModuleConfig } from "./presence.js";
 export { loadFirmware, rootfsFiles, rootfsLabel, rootfsSummary, type FirmwareView, type RootfsFile } from "./firmware.js";
 export { findingKit, protectHint, type FindingKit, type FindingSpec } from "../core/finding.js";

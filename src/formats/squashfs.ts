@@ -1,4 +1,5 @@
 import zlib from "node:zlib";
+import { errorMessage } from "../core/text.js";
 import { decompressLz4Block, decompressLzo1x } from "./lzfast.js";
 import { decompressLzmaAlone, decompressXz } from "./lzma.js";
 import { DEFAULT_CARVE_LIMITS, lazy, ReadBudget, type CarveLimits, type CarvedFs, type FsEntry } from "./rootfs.js";
@@ -314,7 +315,7 @@ export function readSquashfs(image: Buffer, offset = 0, limits: CarveLimits = DE
   try {
     walk("/", readInode(r, sb.rootRef), 0);
   } catch (err) {
-    result.error = err instanceof Error ? err.message : String(err);
+    result.error = errorMessage(err);
   }
   return result;
 }

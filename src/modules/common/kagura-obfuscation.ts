@@ -1,13 +1,8 @@
-import { emitFiles, guardTarget, scanSource } from "../../engine/scan.js";
+import { findingKit } from "../../core/finding.js";
+import { emitProtect, requireSourceDir, scanSource } from "../../engine/scan.js";
 import { tool } from "../../toolbelt/index.js";
 import { NATIVE_PLATFORMS } from "../../core/types.js";
-import type {
-  DefenseModule,
-  Finding,
-  ProtectOptions,
-  ProtectResult,
-  Target,
-} from "../../core/types.js";
+import type { DefenseModule, Finding, Target } from "../../core/types.js";
 
 /**
  * Common — Kagura native obfuscation (external tool integration).
@@ -22,7 +17,9 @@ import type {
  */
 
 const KG = tool("kagura")!;
+const ID = "common.kagura-obfuscation";
 const THREATS = KG.counters;
+const kit = findingKit(ID, "common", THREATS);
 
 const KAGURA_JSON = `{
   "profile": "BALANCED",
@@ -82,7 +79,7 @@ function wiredIndicators(): string[] {
 }
 
 export const kaguraObfuscation: DefenseModule = {
-  id: "common.kagura-obfuscation",
+  id: ID,
   name: "Kagura native obfuscation",
   platform: "common",
   description:
@@ -95,62 +92,49 @@ export const kaguraObfuscation: DefenseModule = {
   },
 
   async diagnose(target: Target): Promise<Finding[]> {
-    const guard = await guardTarget(
-      target,
-      this.id,
-      "common",
-      THREATS,
-      "Point ARE at the source directory of your native project.",
-    );
+    const guard = await requireSourceDir(target, kit, "Point ARE at the source directory of your native project.");
     if (guard) return [guard];
 
     const scan = await scanSource(target.path, wiredIndicators());
     if (scan.matched.length > 0) {
       return [
-        {
-          id: `${this.id}.present`,
+        kit.make({
+          suffix: "present",
           title: "Kagura obfuscation appears wired in",
-          platform: "common",
           severity: "info",
           description:
             "Found references to a Kagura configuration / pass plugin. Verify the passes run on your release build and that the chosen profile matches the sensitivity of the code.",
-          threats: THREATS,
           evidence: scan.matched.slice(0, 20),
-        },
+        }),
       ];
     }
 
     return [
-      {
-        id: `${this.id}.missing`,
+      kit.make({
+        suffix: "missing",
         title: "No native obfuscator wired in",
-        platform: "common",
         severity: "medium",
         description:
           "No Kagura (or similar obfuscator) configuration was found. Native code built straight from clang/swiftc decompiles cleanly in Ghidra/IDA/Hopper. An LLVM obfuscation pass is the single biggest static-analysis cost increase for native targets.",
-        threats: THREATS,
         evidence: [`scanned ${scan.filesScanned} source file(s), 0 matched`],
-        remediation: `Run \`are protect --module ${this.id}\` to emit a kagura.json, then wire Kagura into your build (${KG.repo}).`,
-      },
+        remediation: `Run \`are protect --module ${ID}\` to emit a kagura.json, then wire Kagura into your build (${KG.repo}).`,
+      }),
     ];
   },
 
-  async protect(_target: Target, options: ProtectOptions): Promise<ProtectResult> {
-    const written = await emitFiles(options, ["common", "kagura"], {
+  protect: emitProtect(ID, {
+    subdir: ["common", "kagura"],
+    files: {
       "kagura.json": KAGURA_JSON,
       "README.md": README,
-    });
-    return {
-      moduleId: this.id,
-      summary:
-        "Emitted a Kagura BALANCED policy (kagura.json) and wiring notes for native obfuscation & anti-tamper.",
-      written,
-      manualSteps: [
-        `Install Kagura and a matching LLVM 17–22 toolchain: ${KG.repo}`,
-        "Validate the policy: `kagura --config-check kagura.json`, then build with `-kagura-config=kagura.json`.",
-        "Wire the pass plugin into your Xcode/Gradle/CMake build (see the Integration docs) and confirm it runs on release.",
-        "Tune the profile (BALANCED → AGGRESSIVE) and per-pass flags against your performance budget for hot paths.",
-      ],
-    };
-  },
+    },
+    summary:
+      "Emitted a Kagura BALANCED policy (kagura.json) and wiring notes for native obfuscation & anti-tamper.",
+    manualSteps: [
+      `Install Kagura and a matching LLVM 17–22 toolchain: ${KG.repo}`,
+      "Validate the policy: `kagura --config-check kagura.json`, then build with `-kagura-config=kagura.json`.",
+      "Wire the pass plugin into your Xcode/Gradle/CMake build (see the Integration docs) and confirm it runs on release.",
+      "Tune the profile (BALANCED → AGGRESSIVE) and per-pass flags against your performance budget for hot paths.",
+    ],
+  }),
 };

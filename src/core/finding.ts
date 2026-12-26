@@ -34,6 +34,8 @@ export interface FindingKit {
   needsSource(hint: string): Finding;
   /** `<id>.needs-artifact` — this check reads a built artifact, not source. */
   needsArtifact(hint: string): Finding;
+  /** `<id>.unsupported-target` — the target exists but its contents can't be read. */
+  unsupportedTarget(why: string): Finding;
 }
 
 /**
@@ -65,12 +67,18 @@ export function findingKit(moduleId: string, platform: Platform, threats: string
     targetMissing: (p) => info("target-missing", "Target path not found", `Could not read target at ${p}.`),
     needsSource: (hint) => info("needs-source", "Point ARE at the source directory", hint),
     needsArtifact: (hint) => info("needs-artifact", "Point ARE at a built artifact", hint),
+    unsupportedTarget: (why) => info("unsupported-target", "Target could not be inspected", why),
   };
 }
 
 /** `are protect --module <id>` remediation hint. */
 export function protectHint(moduleId: string): string {
   return `Run \`are protect --module ${moduleId}\`.`;
+}
+
+/** Module id a finding belongs to: the first two dot-segments ("android.frida-detection"). */
+export function moduleOfFinding(f: Finding): string {
+  return f.id.split(".").slice(0, 2).join(".");
 }
 
 /** "N thing(s)" with naive pluralisation. */

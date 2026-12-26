@@ -1,5 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { UserError } from "../core/errors.js";
+import { globToRegExp } from "../core/text.js";
 import { PLATFORMS, SEVERITIES, isPlatform, isSeverity, type Platform, type Severity } from "../core/types.js";
 
 /**
@@ -33,7 +35,7 @@ export interface AreConfig {
   monitor?: { token?: string; secret?: string; forward?: string; port?: number };
 }
 
-export class ConfigError extends Error {}
+export class ConfigError extends UserError {}
 
 function isStringArray(v: unknown): v is string[] {
   return Array.isArray(v) && v.every((x) => typeof x === "string");
@@ -153,12 +155,7 @@ export async function loadConfig(explicit: string | undefined, searchDirs: strin
 
 /** Glob-ish match: `*` matches any run of characters; otherwise exact or prefix-with-dot. */
 export function matchesPattern(id: string, pattern: string): boolean {
-  if (pattern.includes("*")) {
-    const re = new RegExp(
-      "^" + pattern.split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$",
-    );
-    return re.test(id);
-  }
+  if (pattern.includes("*")) return globToRegExp(pattern).test(id);
   return id === pattern || id.startsWith(pattern + ".");
 }
 

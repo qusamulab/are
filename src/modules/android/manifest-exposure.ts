@@ -4,14 +4,8 @@ import path from "node:path";
 import { openZip } from "../../formats/artifact.js";
 import { parseAndroidXml } from "../../formats/axml.js";
 import { analyzeManifest, exposedComponents, type ManifestFacts } from "../../formats/manifest.js";
-import { emitFiles, inspectTarget, walkSource } from "../../engine/scan.js";
-import type {
-  DefenseModule,
-  Finding,
-  ProtectOptions,
-  ProtectResult,
-  Target,
-} from "../../core/types.js";
+import { emitProtect, inspectTarget, walkSource } from "../../engine/scan.js";
+import type { DefenseModule, Finding, Target } from "../../core/types.js";
 
 /**
  * Android — manifest exposure.
@@ -147,101 +141,99 @@ export const androidManifestExposure: DefenseModule = {
 
     const debuggable = where((f) => f.debuggable === true);
     if (debuggable.length) {
-      findings.push({
-        id: `${ID}.debuggable`,
-        title: "android:debuggable is enabled",
-        platform: "android",
-        severity: "critical",
-        description:
-          "The application is marked debuggable. On ANY device, an attacker can attach a Java debugger over JDWP, use `run-as` to read the app's private files, and inject code — no root required.",
-        threats: THREATS,
-        evidence: debuggable,
-        remediation:
-          "Remove android:debuggable from the manifest and let the build type control it (release builds are non-debuggable by default).",
-      });
+      findings.push(
+        kit.make({
+          suffix: "debuggable",
+          title: "android:debuggable is enabled",
+          severity: "critical",
+          description:
+            "The application is marked debuggable. On ANY device, an attacker can attach a Java debugger over JDWP, use `run-as` to read the app's private files, and inject code — no root required.",
+          evidence: debuggable,
+          remediation:
+            "Remove android:debuggable from the manifest and let the build type control it (release builds are non-debuggable by default).",
+        }),
+      );
     }
 
     const backupOn = where((f) => f.allowBackup === true);
     const backupDefault = where((f) => f.allowBackup === undefined);
     if (backupOn.length || backupDefault.length) {
-      findings.push({
-        id: `${ID}.allow-backup`,
-        title: backupOn.length ? "android:allowBackup is enabled" : "android:allowBackup not set (defaults to enabled)",
-        platform: "android",
-        severity: backupOn.length ? "medium" : "low",
-        description:
-          "Backups are allowed, so `adb backup` (older targets) or device-transfer can copy the app's private data — tokens, databases, shared preferences — off the device for offline analysis.",
-        threats: THREATS,
-        evidence: [...backupOn, ...backupDefault],
-        remediation:
-          'Set android:allowBackup="false" (and dataExtractionRules / fullBackupContent to exclude secrets) on <application>.',
-      });
+      findings.push(
+        kit.make({
+          suffix: "allow-backup",
+          title: backupOn.length ? "android:allowBackup is enabled" : "android:allowBackup not set (defaults to enabled)",
+          severity: backupOn.length ? "medium" : "low",
+          description:
+            "Backups are allowed, so `adb backup` (older targets) or device-transfer can copy the app's private data — tokens, databases, shared preferences — off the device for offline analysis.",
+          evidence: [...backupOn, ...backupDefault],
+          remediation:
+            'Set android:allowBackup="false" (and dataExtractionRules / fullBackupContent to exclude secrets) on <application>.',
+        }),
+      );
     }
 
     const cleartext = where((f) => f.usesCleartextTraffic === true);
     if (cleartext.length) {
-      findings.push({
-        id: `${ID}.cleartext`,
-        title: "Cleartext HTTP traffic allowed",
-        platform: "android",
-        severity: "medium",
-        description:
-          "android:usesCleartextTraffic is true, so the app may send plain HTTP that any proxy on the network path can read and modify — the cheapest way to learn an app's API.",
-        threats: [...THREATS, "MITM proxy"],
-        evidence: cleartext,
-        remediation:
-          "Set usesCleartextTraffic=\"false\" and add a network_security_config (optionally with certificate pinning).",
-      });
+      findings.push(
+        kit.make({
+          suffix: "cleartext",
+          title: "Cleartext HTTP traffic allowed",
+          severity: "medium",
+          description:
+            "android:usesCleartextTraffic is true, so the app may send plain HTTP that any proxy on the network path can read and modify — the cheapest way to learn an app's API.",
+          threats: [...THREATS, "MITM proxy"],
+          evidence: cleartext,
+          remediation:
+            "Set usesCleartextTraffic=\"false\" and add a network_security_config (optionally with certificate pinning).",
+        }),
+      );
     }
 
     const exposed = loaded.flatMap((m) =>
       exposedComponents(m.facts).map((c) => `${c.kind} ${c.name}${c.exported === undefined ? " (implicit)" : ""}`),
     );
     if (exposed.length) {
-      findings.push({
-        id: `${ID}.exported-components`,
-        title: `${exposed.length} exported component(s) without a permission`,
-        platform: "android",
-        severity: "medium",
-        description:
-          "These components can be started by any app or by `adb shell am` with attacker-chosen extras. Unless they are meant to be public entry points, each one is an attack surface for intent injection and for driving internal flows directly.",
-        threats: THREATS,
-        evidence: exposed.slice(0, 25),
-        remediation:
-          'Set android:exported="false" on everything that does not need to be reachable, and guard the rest with a signature-level android:permission.',
-      });
+      findings.push(
+        kit.make({
+          suffix: "exported-components",
+          title: `${exposed.length} exported component(s) without a permission`,
+          severity: "medium",
+          description:
+            "These components can be started by any app or by `adb shell am` with attacker-chosen extras. Unless they are meant to be public entry points, each one is an attack surface for intent injection and for driving internal flows directly.",
+          evidence: exposed.slice(0, 25),
+          remediation:
+            'Set android:exported="false" on everything that does not need to be reachable, and guard the rest with a signature-level android:permission.',
+        }),
+      );
     }
 
     if (findings.length === 0) {
-      findings.push({
-        id: `${ID}.ok`,
-        title: "Manifest has no obvious exposure",
-        platform: "android",
-        severity: "info",
-        description:
-          "Not debuggable, backups disabled, no cleartext opt-in and no unguarded exported components were found.",
-        threats: THREATS,
-        evidence: loaded.map((m) => m.where),
-      });
+      findings.push(
+        kit.make({
+          suffix: "ok",
+          title: "Manifest has no obvious exposure",
+          severity: "info",
+          description:
+            "Not debuggable, backups disabled, no cleartext opt-in and no unguarded exported components were found.",
+          evidence: loaded.map((m) => m.where),
+        }),
+      );
     }
     return findings;
   },
 
-  async protect(_target: Target, options: ProtectOptions): Promise<ProtectResult> {
-    const written = await emitFiles(options, ["android", "manifest-exposure"], {
+  protect: emitProtect(ID, {
+    subdir: ["android", "manifest-exposure"],
+    files: {
       "manifest-hardening.xml": HARDENED_MANIFEST,
       "network_security_config.xml": NETWORK_SECURITY_CONFIG,
-    });
-    return {
-      moduleId: ID,
-      summary:
-        "Emitted hardened <application> attributes and a network_security_config with certificate pinning.",
-      written,
-      manualSteps: [
-        "Merge manifest-hardening.xml attributes into your release <application>; mark internal components exported=\"false\".",
-        "Copy network_security_config.xml to res/xml/ and replace the pins with your real SPKI hashes (keep a backup pin).",
-        "Re-run `are diagnose <app.apk>` on the built APK to confirm.",
-      ],
-    };
-  },
+    },
+    summary:
+      "Emitted hardened <application> attributes and a network_security_config with certificate pinning.",
+    manualSteps: [
+      "Merge manifest-hardening.xml attributes into your release <application>; mark internal components exported=\"false\".",
+      "Copy network_security_config.xml to res/xml/ and replace the pins with your real SPKI hashes (keep a backup pin).",
+      "Re-run `are diagnose <app.apk>` on the built APK to confirm.",
+    ],
+  }),
 };

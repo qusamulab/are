@@ -1,16 +1,11 @@
+import { findingKit } from "../../core/finding.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { emitFiles, guardTarget, inspectTarget, walkSource } from "../../engine/scan.js";
+import { emitProtect, requireSourceDir, inspectTarget, walkSource } from "../../engine/scan.js";
 import { openZip } from "../../formats/artifact.js";
 import { apkClassDescriptors, measureObfuscation } from "../../formats/apk.js";
 import { tool } from "../../toolbelt/index.js";
-import type {
-  DefenseModule,
-  Finding,
-  ProtectOptions,
-  ProtectResult,
-  Target,
-} from "../../core/types.js";
+import type { DefenseModule, Finding, Target } from "../../core/types.js";
 
 /**
  * Android — DEX obfuscation check.
@@ -21,7 +16,9 @@ import type {
  * Gradle build to see whether code shrinking/obfuscation is enabled for release.
  */
 
+const ID = "android.dex-obfuscation-check";
 const THREATS = ["jadx", "apktool", "dex2jar", "static decompilation"];
+const kit = findingKit(ID, "android", THREATS);
 const OBFUSCHECK = tool("android-obfuscheck")!;
 
 const WORKFLOW = `# .github/workflows/obfuscation-gate.yml — emitted by ARE.
@@ -67,14 +64,12 @@ async function diagnoseApk(id: string, apkPath: string): Promise<Finding[]> {
   const m = measureObfuscation(descriptors);
   if (m.inScope < 5) {
     return [
-      {
-        id: `${id}.insufficient-classes`,
+      kit.make({
+        suffix: "insufficient-classes",
         title: "Too few app classes to measure obfuscation",
-        platform: "android",
         severity: "info",
         description: `Found ${m.total} class(es) in the DEX files, ${m.inScope} in scope. Nothing meaningful to measure (or the code is packed/encrypted).`,
-        threats: THREATS,
-      },
+      }),
     ];
   }
   const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
@@ -86,40 +81,36 @@ async function diagnoseApk(id: string, apkPath: string): Promise<Finding[]> {
 
   if (m.coverage >= GOOD_COVERAGE) {
     return [
-      {
-        id: `${id}.measured-ok`,
+      kit.make({
+        suffix: "measured-ok",
         title: `R8/ProGuard renamed ${pct(m.coverage)} of app classes`,
-        platform: "android",
         severity: "info",
         description:
           "Most in-scope classes carry obfuscated names. Check the least-covered packages below — broad -keep rules often leave whole packages readable.",
-        threats: THREATS,
         evidence,
-      },
+      }),
     ];
   }
   const poor = m.coverage < POOR_COVERAGE;
   return [
-    {
-      id: `${id}.${poor ? "measured-unobfuscated" : "measured-partial"}`,
+    kit.make({
+      suffix: poor ? "measured-unobfuscated" : "measured-partial",
       title: poor
         ? `Only ${pct(m.coverage)} of app classes are obfuscated`
         : `Obfuscation is partial (${pct(m.coverage)} of app classes)`,
-      platform: "android",
       severity: poor ? "high" : "medium",
       description: poor
         ? "Almost every app class keeps its original name, so jadx output reads like source. R8 is either off for this build or neutralised by -keep rules."
         : "A significant share of app classes keep their original names — typically from overly broad -keep rules or library consumer rules.",
-      threats: THREATS,
       evidence,
       remediation:
         "Enable minifyEnabled for release, then narrow -keep rules (keep only reflection/serialization entry points). Gate it in CI with android-obfuscheck (`are protect --module android.dex-obfuscation-check`).",
-    },
+    }),
   ];
 }
 
 export const androidDexObfuscationCheck: DefenseModule = {
-  id: "android.dex-obfuscation-check",
+  id: ID,
   name: "Android DEX obfuscation check",
   platform: "android",
   description:
@@ -133,15 +124,9 @@ export const androidDexObfuscationCheck: DefenseModule = {
   async diagnose(target: Target): Promise<Finding[]> {
     // Built artifact: measure obfuscation directly from the DEX class names.
     const t = await inspectTarget(target.path);
-    if (t.exists && (t.kind === "apk" || t.kind === "zip")) return diagnoseApk(this.id, target.path);
+    if (t.exists && (t.kind === "apk" || t.kind === "zip")) return diagnoseApk(ID, target.path);
 
-    const guard = await guardTarget(
-      target,
-      this.id,
-      "android",
-      THREATS,
-      "Point ARE at the app's source directory (the one containing your Gradle build files).",
-    );
+    const guard = await requireSourceDir(target, kit, "Point ARE at the app's source directory (the one containing your Gradle build files).");
     if (guard) return [guard];
 
     const gradleFiles = (
@@ -152,15 +137,13 @@ export const androidDexObfuscationCheck: DefenseModule = {
 
     if (gradleFiles.length === 0) {
       return [
-        {
-          id: `${this.id}.no-gradle`,
+        kit.make({
+          suffix: "no-gradle",
           title: "No Gradle build files found",
-          platform: "android",
           severity: "info",
           description:
             "Could not find a build.gradle(.kts) to inspect. If this is a non-Gradle project, verify code shrinking/obfuscation another way.",
-          threats: THREATS,
-        },
+        }),
       ];
     }
 
@@ -175,52 +158,45 @@ export const androidDexObfuscationCheck: DefenseModule = {
 
     if (enabled.length > 0) {
       return [
-        {
-          id: `${this.id}.enabled`,
+        kit.make({
+          suffix: "enabled",
           title: "Code shrinking/obfuscation enabled",
-          platform: "android",
           severity: "info",
           description:
             "minifyEnabled is set to true in at least one build type. Verify it applies to your release build, and consider aggressive ProGuard rules plus a string-encryption step for stronger results against jadx/apktool.",
-          threats: THREATS,
           evidence: enabled,
-        },
+        }),
       ];
     }
 
     return [
-      {
-        id: `${this.id}.disabled`,
+      kit.make({
+        suffix: "disabled",
         title: "R8/ProGuard obfuscation not enabled",
-        platform: "android",
         severity: "high",
         description:
           "No build file enables minifyEnabled. Release APKs ship with original class/method/field names, so jadx/apktool reproduce near-source Java — making static analysis and re-implementation trivial.",
-        threats: THREATS,
         evidence:
           disabled.length > 0
             ? [`minifyEnabled false in: ${disabled.join(", ")}`]
             : [`${gradleFiles.length} Gradle file(s) scanned, no minifyEnabled true`],
         remediation:
           "Set minifyEnabled true (and shrinkResources true) on the release buildType, add ProGuard/R8 keep rules, and verify the mapping output is retained. Enforce it in CI with `are protect --module android.dex-obfuscation-check`.",
-      },
+      }),
     ];
   },
 
-  async protect(_target: Target, options: ProtectOptions): Promise<ProtectResult> {
-    const written = await emitFiles(options, ["android", "dex-obfuscation-check"], {
+  protect: emitProtect(ID, {
+    subdir: ["android", "dex-obfuscation-check"],
+    files: {
       "obfuscation-gate.yml": WORKFLOW,
-    });
-    return {
-      moduleId: this.id,
-      summary:
-        "Emitted an android-obfuscheck GitHub Actions workflow that fails the build if R8/ProGuard coverage is too low.",
-      written,
-      manualSteps: [
-        "Move obfuscation-gate.yml into .github/workflows/ and fill in the step that builds (or downloads) your release APK/AAB.",
-        "Tune --min-coverage to your target and keep --require-compiler r8 so a misconfigured build fails the check.",
-        `Docs and per-package reporting: ${OBFUSCHECK.repo}`,
-      ],
-    };
-  },
+    },
+    summary:
+      "Emitted an android-obfuscheck GitHub Actions workflow that fails the build if R8/ProGuard coverage is too low.",
+    manualSteps: [
+      "Move obfuscation-gate.yml into .github/workflows/ and fill in the step that builds (or downloads) your release APK/AAB.",
+      "Tune --min-coverage to your target and keep --require-compiler r8 so a misconfigured build fails the check.",
+      `Docs and per-package reporting: ${OBFUSCHECK.repo}`,
+    ],
+  }),
 };

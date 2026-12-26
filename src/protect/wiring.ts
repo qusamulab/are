@@ -1,16 +1,13 @@
+import { UserError } from "../core/errors.js";
+import { moduleOfFinding } from "../core/finding.js";
 import type { Finding, ProtectResult, Target } from "../core/types.js";
-
-/** Module id a finding belongs to: the first two dot-segments ("android.frida-detection"). */
-export function moduleOfFinding(f: Finding): string {
-  return f.id.split(".").slice(0, 2).join(".");
-}
 
 /** Ids of modules whose diagnosis surfaced an actionable (non-info) gap. */
 export function gapModuleIds(findings: Finding[]): Set<string> {
   return new Set(findings.filter((f) => f.severity !== "info").map(moduleOfFinding));
 }
 
-export class DiagnosisFileError extends Error {}
+export class DiagnosisFileError extends UserError {}
 
 /**
  * Read the findings out of a saved `are diagnose --json` report so `protect`

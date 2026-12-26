@@ -1,6 +1,7 @@
+import { findingKit } from "../../core/finding.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { guardTarget, inspectTarget, walkSource } from "../../engine/scan.js";
+import { requireSourceDir, inspectTarget, walkSource } from "../../engine/scan.js";
 import { loadArtifact } from "../../formats/artifact.js";
 import { inspectAssembly } from "../../formats/dotnet.js";
 import type { DefenseModule, Finding, Target } from "../../core/types.js";
@@ -15,7 +16,9 @@ import type { DefenseModule, Finding, Target } from "../../core/types.js";
  * and solution), since that's the cheapest big win.
  */
 
+const ID = "windows.dotnet-obfuscation-check";
 const THREATS = ["dnSpy", "ILSpy", "dotPeek", "CIL decompilation", "REA managed decoder"];
+const kit = findingKit(ID, "windows", THREATS);
 
 /** PackageReference / target names that indicate a .NET obfuscator is wired in. */
 const OBFUSCATOR_INDICATORS = [
@@ -36,49 +39,43 @@ async function diagnoseAssembly(id: string, file: string): Promise<Finding[]> {
   const name = path.basename(file);
   if (!facts.managed) {
     return [
-      {
-        id: `${id}.not-managed`,
+      kit.make({
+        suffix: "not-managed",
         title: "Not a .NET assembly",
-        platform: "windows",
         severity: "info",
         description: `${name} has no CLR header — it is native code. See common.binary-hardening instead.`,
-        threats: THREATS,
-      },
+      }),
     ];
   }
   const found = facts.protectors;
   if (found.length) {
     return [
-      {
-        id: `${id}.present`,
+      kit.make({
+        suffix: "present",
         title: ".NET protector signature found",
-        platform: "windows",
         severity: "info",
         description:
           "The assembly carries markers of a known obfuscator. Open it in dnSpy/ILSpy once to confirm names and control flow are actually transformed.",
-        threats: THREATS,
         evidence: found.map((m) => `${name}: ${m}`),
-      },
+      }),
     ];
   }
   return [
-    {
-      id: `${id}.missing`,
+    kit.make({
+      suffix: "missing",
       title: "Managed assembly shows no obfuscator signature",
-      platform: "windows",
       severity: "high",
       description:
         "This is a .NET assembly with no known protector markers. Its CIL and metadata decompile to readable C# in dnSpy/ILSpy, including original type and method names.",
-      threats: THREATS,
       evidence: [name],
       remediation:
         "Obfuscate the release assembly (ConfuserEx, Obfuscar, Dotfuscator…) with renaming + control-flow + string encryption, or move sensitive code to native AOT.",
-    },
+    }),
   ];
 }
 
 export const windowsDotnetObfuscationCheck: DefenseModule = {
-  id: "windows.dotnet-obfuscation-check",
+  id: ID,
   name: "Windows .NET obfuscation check",
   platform: "windows",
   description:
@@ -92,16 +89,10 @@ export const windowsDotnetObfuscationCheck: DefenseModule = {
   async diagnose(target: Target): Promise<Finding[]> {
     const t = await inspectTarget(target.path);
     if (t.exists && t.kind === "pe") {
-      return diagnoseAssembly(this.id, target.path);
+      return diagnoseAssembly(ID, target.path);
     }
 
-    const guard = await guardTarget(
-      target,
-      this.id,
-      "windows",
-      THREATS,
-      "Point ARE at the source directory containing your .csproj / .sln.",
-    );
+    const guard = await requireSourceDir(target, kit, "Point ARE at the source directory containing your .csproj / .sln.");
     if (guard) return [guard];
 
     const files = await walkSource(target.path, {
@@ -110,15 +101,13 @@ export const windowsDotnetObfuscationCheck: DefenseModule = {
 
     if (files.length === 0) {
       return [
-        {
-          id: `${this.id}.no-project`,
+        kit.make({
+          suffix: "no-project",
           title: "No .NET project files found",
-          platform: "windows",
           severity: "info",
           description:
             "No .csproj/.sln were found to inspect. If this isn't a .NET target, this module does not apply.",
-          threats: THREATS,
-        },
+        }),
       ];
     }
 
@@ -132,32 +121,28 @@ export const windowsDotnetObfuscationCheck: DefenseModule = {
 
     if (evidence.length > 0) {
       return [
-        {
-          id: `${this.id}.present`,
+        kit.make({
+          suffix: "present",
           title: ".NET obfuscator configured",
-          platform: "windows",
           severity: "info",
           description:
             "An obfuscator reference was found in the build. Verify it runs on the release output, renames symbols, and ideally applies control-flow and string obfuscation.",
-          threats: THREATS,
           evidence,
-        },
+        }),
       ];
     }
 
     return [
-      {
-        id: `${this.id}.missing`,
+      kit.make({
+        suffix: "missing",
         title: "No .NET obfuscator configured",
-        platform: "windows",
         severity: "high",
         description:
           "No obfuscator was found in the .NET build. CIL keeps full metadata, so dnSpy/ILSpy reconstruct near-source C# with original type, method and field names — making static analysis and re-implementation trivial.",
-        threats: THREATS,
         evidence: [`scanned ${files.length} project/solution file(s), 0 matched`],
         remediation:
           "Wire in an obfuscator (e.g. Obfuscar, ConfuserEx) on the release build with renaming + control-flow + string protection; consider native AOT for the most sensitive code paths.",
-      },
+      }),
     ];
   },
 };

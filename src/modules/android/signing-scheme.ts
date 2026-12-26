@@ -1,3 +1,4 @@
+import { findingKit } from "../../core/finding.js";
 import { openZip } from "../../formats/artifact.js";
 import { inspectTarget } from "../../engine/scan.js";
 import { signingSchemes } from "../../formats/apk.js";
@@ -16,6 +17,7 @@ import type { DefenseModule, Finding, Target } from "../../core/types.js";
 
 const ID = "android.signing-scheme";
 const THREATS = ["apktool repackage", "Janus (CVE-2017-13156)", "resign", "tamper"];
+const kit = findingKit(ID, "android", THREATS);
 
 export const androidSigningScheme: DefenseModule = {
   id: ID,
@@ -33,29 +35,25 @@ export const androidSigningScheme: DefenseModule = {
     const t = await inspectTarget(target.path);
     if (!t.exists || (t.kind !== "apk" && t.kind !== "zip")) {
       return [
-        {
-          id: `${ID}.needs-apk`,
+        kit.make({
+          suffix: "needs-apk",
           title: "Signing scheme is checked on a built APK",
-          platform: "android",
           severity: "info",
           description:
             "Point ARE at a signed release .apk to verify its signature schemes (source trees carry no signature).",
-          threats: THREATS,
-        },
+        }),
       ];
     }
     const zip = await openZip(target.path);
     if (zip.entries.some((e) => e.name === "base/manifest/AndroidManifest.xml")) {
       return [
-        {
-          id: `${ID}.aab`,
+        kit.make({
+          suffix: "aab",
           title: "App bundle: Play re-signs delivered APKs",
-          platform: "android",
           severity: "info",
           description:
             "An .aab is signed with your upload key; Google Play generates and signs the APKs users install (v2+/v3). Check a device-delivered APK if you need to confirm.",
-          threats: THREATS,
-        },
+        }),
       ];
     }
 
@@ -69,46 +67,40 @@ export const androidSigningScheme: DefenseModule = {
 
     if (present.length === 0) {
       return [
-        {
-          id: `${ID}.unsigned`,
+        kit.make({
+          suffix: "unsigned",
           title: "APK is unsigned",
-          platform: "android",
           severity: "high",
           description:
             "No signature was found. An unsigned APK cannot be installed as-is, and nothing binds the code to your identity — anyone can modify and sign it.",
-          threats: THREATS,
           remediation: "Sign release builds with apksigner using v2 and v3 schemes.",
-        },
+        }),
       ];
     }
     if (!s.v2 && !s.v3 && !s.v31) {
       return [
-        {
-          id: `${ID}.v1-only`,
+        kit.make({
+          suffix: "v1-only",
           title: "APK is signed with v1 (JAR) only",
-          platform: "android",
           severity: "medium",
           description:
             "Only JAR signing is present. It does not protect the whole file and is affected by Janus-style attacks on older Android versions, letting a modified APK keep a valid-looking signature.",
-          threats: THREATS,
           evidence: present,
           remediation:
             "Enable v2 and v3 signing (enableV2Signing/enableV3Signing in signingConfigs, or apksigner --v2-signing-enabled true --v3-signing-enabled true).",
-        },
+        }),
       ];
     }
     return [
-      {
-        id: `${ID}.ok`,
+      kit.make({
+        suffix: "ok",
         title: "APK uses whole-file signing",
-        platform: "android",
         severity: "info",
         description: s.v3 || s.v31
           ? "v2+ whole-file signing with v3 key rotation support is present."
           : "v2 whole-file signing is present. Consider adding v3 for signing-key rotation.",
-        threats: THREATS,
         evidence: present,
-      },
+      }),
     ];
   },
 };

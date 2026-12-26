@@ -4,7 +4,8 @@ import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
-import { handleMessage, serveStdio, TOOLS } from "./server.js";
+import { handleMessage, serveStdio } from "./server.js";
+import { TOOLS } from "./tools.js";
 
 const call = (name: string, args: object, opts = {}, id = 1) =>
   handleMessage({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } }, opts) as Promise<any>;
@@ -82,6 +83,20 @@ describe("stdio framing", () => {
     await done;
     expect(lines.map((l) => l.id)).toEqual([1, null, 2]);
     expect(lines[1].error.code).toBe(-32700);
+  });
+
+  it("keeps multi-byte characters that are split across reads", async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    let out = "";
+    output.on("data", (c) => (out += c.toString()));
+    const done = serveStdio(input, output);
+    const line = Buffer.from('{"jsonrpc":"2.0","id":1,"method":"アプリ"}\n');
+    const cut = line.indexOf(Buffer.from("ア")) + 1;
+    input.write(line.subarray(0, cut));
+    input.end(line.subarray(cut));
+    await done;
+    expect(JSON.parse(out).error.message).toBe("Method not found: アプリ");
   });
 });
 

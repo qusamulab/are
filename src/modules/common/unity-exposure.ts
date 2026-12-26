@@ -2,15 +2,9 @@ import { findingKit } from "../../core/finding.js";
 import path from "node:path";
 import { inspectAssembly } from "../../formats/dotnet.js";
 import { findMembers, listMembers } from "../../engine/members.js";
-import { emitFiles } from "../../engine/scan.js";
+import { emitProtect } from "../../engine/scan.js";
 import { recommend } from "../../toolbelt/index.js";
-import type {
-  DefenseModule,
-  Finding,
-  ProtectOptions,
-  ProtectResult,
-  Target,
-} from "../../core/types.js";
+import type { DefenseModule, Finding, Target } from "../../core/types.js";
 import { NATIVE_PLATFORMS } from "../../core/types.js";
 
 /**
@@ -69,10 +63,10 @@ export const commonUnityExposure: DefenseModule = {
   },
 
   async diagnose(target: Target): Promise<Finding[]> {
-    const platform = target.platform;
+    const kit = findingKit(ID, target.platform, THREATS);
     const listing = await listMembers(target.path);
     if (!listing) {
-      return [findingKit(ID, platform, THREATS).targetMissing(target.path)];
+      return [kit.targetMissing(target.path)];
     }
 
     const mono = findMembers(listing, /(^|\/)Assembly-CSharp(-firstpass)?\.dll$/i);
@@ -95,29 +89,29 @@ export const commonUnityExposure: DefenseModule = {
         (a.protectors.length ? protectedBy : unprotected).push(a.protectors.length ? `${m.name} (${a.protectors[0]})` : m.name);
       }
       if (unprotected.length) {
-        findings.push({
-          id: `${ID}.mono-plain`,
-          title: "Unity Mono build ships readable .NET assemblies",
-          platform,
-          severity: "high",
-          description:
-            "Game scripts are compiled to ordinary .NET assemblies with full metadata and no protector signature. dnSpy/ILSpy decompile them to near-source C#, including every class, method and string — and allow editing and re-saving the assembly.",
-          threats: THREATS,
-          evidence: unprotected.slice(0, 10),
-          remediation:
-            "Switch the scripting backend to IL2CPP for release builds; if Mono is required, obfuscate Assembly-CSharp.dll (renaming, control flow, string encryption).",
-        });
+        findings.push(
+          kit.make({
+            suffix: "mono-plain",
+            title: "Unity Mono build ships readable .NET assemblies",
+            severity: "high",
+            description:
+              "Game scripts are compiled to ordinary .NET assemblies with full metadata and no protector signature. dnSpy/ILSpy decompile them to near-source C#, including every class, method and string — and allow editing and re-saving the assembly.",
+            evidence: unprotected.slice(0, 10),
+            remediation:
+              "Switch the scripting backend to IL2CPP for release builds; if Mono is required, obfuscate Assembly-CSharp.dll (renaming, control flow, string encryption).",
+          }),
+        );
       }
       if (protectedBy.length) {
-        findings.push({
-          id: `${ID}.mono-protected`,
-          title: "Unity Mono assemblies carry a protector signature",
-          platform,
-          severity: "info",
-          description: "A .NET protector marker was found. Confirm in dnSpy that names and control flow are actually transformed.",
-          threats: THREATS,
-          evidence: protectedBy.slice(0, 10),
-        });
+        findings.push(
+          kit.make({
+            suffix: "mono-protected",
+            title: "Unity Mono assemblies carry a protector signature",
+            severity: "info",
+            description: "A .NET protector marker was found. Confirm in dnSpy that names and control flow are actually transformed.",
+            evidence: protectedBy.slice(0, 10),
+          }),
+        );
       }
     }
 
@@ -130,56 +124,53 @@ export const commonUnityExposure: DefenseModule = {
         (buf.subarray(0, 4).equals(METADATA_MAGIC) ? readable : altered).push(m.name);
       }
       if (readable.length) {
-        findings.push({
-          id: `${ID}.il2cpp-metadata-plain`,
-          title: "IL2CPP global-metadata.dat is unprotected",
-          platform,
-          severity: "medium",
-          description:
-            "global-metadata.dat starts with the stock Unity magic (0xFAB11BAF). Il2CppDumper/Il2CppInspector can load it with the game binary and recover every type, method and field name, turning native disassembly into a readable, annotated listing.",
-          threats: THREATS,
-          evidence: readable.slice(0, 10),
-          remediation:
-            "Encrypt global-metadata.dat in the build and decrypt it in a custom metadata loader at startup (and obfuscate the loader). `are protect --module common.unity-exposure` emits a checklist.",
-        });
+        findings.push(
+          kit.make({
+            suffix: "il2cpp-metadata-plain",
+            title: "IL2CPP global-metadata.dat is unprotected",
+            severity: "medium",
+            description:
+              "global-metadata.dat starts with the stock Unity magic (0xFAB11BAF). Il2CppDumper/Il2CppInspector can load it with the game binary and recover every type, method and field name, turning native disassembly into a readable, annotated listing.",
+            evidence: readable.slice(0, 10),
+            remediation:
+              "Encrypt global-metadata.dat in the build and decrypt it in a custom metadata loader at startup (and obfuscate the loader). `are protect --module common.unity-exposure` emits a checklist.",
+          }),
+        );
       }
       if (altered.length) {
-        findings.push({
-          id: `${ID}.il2cpp-metadata-altered`,
-          title: "IL2CPP metadata does not match the stock format",
-          platform,
-          severity: "info",
-          description:
-            "global-metadata.dat does not begin with Unity's magic, so it is encrypted or modified — stock dump tools will fail on it. (It could also be corrupt; confirm the game still launches.)",
-          threats: THREATS,
-          evidence: altered.slice(0, 10),
-        });
+        findings.push(
+          kit.make({
+            suffix: "il2cpp-metadata-altered",
+            title: "IL2CPP metadata does not match the stock format",
+            severity: "info",
+            description:
+              "global-metadata.dat does not begin with Unity's magic, so it is encrypted or modified — stock dump tools will fail on it. (It could also be corrupt; confirm the game still launches.)",
+            evidence: altered.slice(0, 10),
+          }),
+        );
       }
     } else if (il2cppBinary.length && !mono.length) {
-      findings.push({
-        id: `${ID}.il2cpp-no-metadata`,
-        title: "IL2CPP build without a visible global-metadata.dat",
-        platform,
-        severity: "info",
-        description:
-          "An IL2CPP binary is present but no global-metadata.dat was found in this target (it may be in assets not included here, or relocated).",
-        threats: THREATS,
-        evidence: il2cppBinary.map((m) => path.basename(m.name)).slice(0, 5),
-      });
+      findings.push(
+        kit.make({
+          suffix: "il2cpp-no-metadata",
+          title: "IL2CPP build without a visible global-metadata.dat",
+          severity: "info",
+          description:
+            "An IL2CPP binary is present but no global-metadata.dat was found in this target (it may be in assets not included here, or relocated).",
+          evidence: il2cppBinary.map((m) => path.basename(m.name)).slice(0, 5),
+        }),
+      );
     }
     return findings;
   },
 
-  async protect(_target: Target, options: ProtectOptions): Promise<ProtectResult> {
-    const written = await emitFiles(options, ["common", "unity-exposure"], { "UNITY-HARDENING.md": GUIDE });
-    return {
-      moduleId: ID,
-      summary: "Emitted a Unity hardening guide (IL2CPP, metadata encryption, native obfuscation, packing).",
-      written,
-      manualSteps: [
-        "Use the IL2CPP scripting backend for release builds.",
-        "Encrypt global-metadata.dat and decrypt it in a custom loader.",
-      ],
-    };
-  },
+  protect: emitProtect(ID, {
+    subdir: ["common", "unity-exposure"],
+    files: { "UNITY-HARDENING.md": GUIDE },
+    summary: "Emitted a Unity hardening guide (IL2CPP, metadata encryption, native obfuscation, packing).",
+    manualSteps: [
+      "Use the IL2CPP scripting backend for release builds.",
+      "Encrypt global-metadata.dat and decrypt it in a custom loader.",
+    ],
+  }),
 };

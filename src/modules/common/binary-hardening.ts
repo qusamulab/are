@@ -3,9 +3,9 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { isNativeKind, isZipKind, loadArtifact, openZip } from "../../formats/artifact.js";
 import { binaryFacts, binaryFormat, type BinaryFacts } from "../../formats/binfacts.js";
-import { emitFiles, inspectTarget, loadFirmware, rootfsFiles, walkSource } from "../../engine/scan.js";
+import { emitProtect, inspectTarget, loadFirmware, rootfsFiles, walkSource } from "../../engine/scan.js";
 import { recommend } from "../../toolbelt/index.js";
-import { NATIVE_PLATFORMS, type DefenseModule, type Finding, type ProtectOptions, type ProtectResult, type Severity, type Target } from "../../core/types.js";
+import { NATIVE_PLATFORMS, type DefenseModule, type Finding, type Severity, type Target } from "../../core/types.js";
 
 /**
  * Common — native binary hardening.
@@ -302,18 +302,13 @@ export const commonBinaryHardening: DefenseModule = {
     return findings;
   },
 
-  async protect(_target: Target, options: ProtectOptions): Promise<ProtectResult> {
-    const written = await emitFiles(options, ["common", "binary-hardening"], {
-      "BUILD-FLAGS.md": BUILD_FLAGS,
-    });
-    return {
-      moduleId: ID,
-      summary: "Emitted per-toolchain release hardening flags (NDK, Xcode, MSVC, clang/gcc).",
-      written,
-      manualSteps: [
-        "Apply the flags for your toolchain to release builds only.",
-        "Rebuild and re-run `are diagnose` on the artifact to confirm each issue is gone.",
-      ],
-    };
-  },
+  protect: emitProtect(ID, {
+    subdir: ["common", "binary-hardening"],
+    files: { "BUILD-FLAGS.md": BUILD_FLAGS },
+    summary: "Emitted per-toolchain release hardening flags (NDK, Xcode, MSVC, clang/gcc).",
+    manualSteps: [
+      "Apply the flags for your toolchain to release builds only.",
+      "Rebuild and re-run `are diagnose` on the artifact to confirm each issue is gone.",
+    ],
+  }),
 };

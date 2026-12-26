@@ -1,5 +1,6 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { UserError } from "../core/errors.js";
 import type { ModuleRegistry } from "../core/registry.js";
 import { isPlatform, type DefenseModule } from "../core/types.js";
 
@@ -13,7 +14,7 @@ import { isPlatform, type DefenseModule } from "../core/types.js";
  * list plugins you trust in `are.config.json`.
  */
 
-export class PluginError extends Error {}
+export class PluginError extends UserError {}
 
 /** Check that an unknown value structurally satisfies DefenseModule. */
 export function assertModule(m: unknown, source: string): asserts m is DefenseModule {

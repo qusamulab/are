@@ -1,4 +1,5 @@
 import zlib from "node:zlib";
+import { errorMessage } from "../core/text.js";
 import { DEFAULT_CARVE_LIMITS, entryType, lazy, ReadBudget, type CarveLimits, type CarvedFs, type FsEntry } from "./rootfs.js";
 
 /**
@@ -134,7 +135,7 @@ export function readCramfs(image: Buffer, offset = 0, limits: CarveLimits = DEFA
   try {
     walk("/", readInode(fs, 64), 0);
   } catch (err) {
-    result.error = err instanceof Error ? err.message : String(err);
+    result.error = errorMessage(err);
   }
   return result;
 }

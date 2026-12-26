@@ -2,7 +2,7 @@
 
 ```
 src/
-  core/       types, finding kit, registry, version — the vocabulary; imports nothing
+  core/       types, finding kit, errors, text helpers, registry, version — the vocabulary; imports nothing
   formats/    container & binary parsers          — zip, magic, strings, APK/IPA/HAP, AXML, DEX, ELF/Mach-O/PE,
                                                     asar, wasm, .NET, JSON5, HarmonyOS config, firmware,
                                                     SquashFS/CramFS (+ xz/LZMA, LZ4, LZO decoders), pcap, TLS
@@ -10,11 +10,11 @@ src/
   ci/         config, project, gate, diff, plugins, init, report — everything CI-facing
   engine/     target resolution, scan sessions, walking, units, members, firmware view (carved rootfs), presence factory, diagnose
   toolbelt/   catalog of external hardening tools, linked to module ids
-  monitor/    events, auth/signing, severity+anomalies, forwarding, dashboard
+  monitor/    events, auth/signing, severity+anomalies, forwarding, dashboard, ingest server
   protect/    module selection + run, WIRING.md
-  verify/     recoverability metrics, optional jadx adversary, capture-based pinning evidence
+  verify/     recoverability metrics, optional external adversaries (jadx, nm), capture-based pinning evidence
   modules/    the defense modules, by platform (+ kit.ts helper, index.ts registry)
-  mcp/        MCP server (stdio)
+  mcp/        MCP protocol over stdio (server.ts), the tools it offers (tools.ts), client setup
   cli/        main.ts + commands/* (one file per command) + shared.ts
   test/       fixture builders (excluded from the build)
 ```
@@ -39,7 +39,8 @@ A layer may import only the layers below it. Enforced by `src/architecture.test.
 
 ## Single sources of truth
 - Platforms and severities: `PLATFORMS` / `SEVERITIES` in `core/types.ts` (CLI flags, config, plugins, MCP schemas and the monitor validate against them).
-- Finding shape: `findingKit(moduleId, platform, threats)` in `core/finding.ts` builds ids, the standard `target-missing` / `needs-source` / `needs-artifact` notices, and binds platform/threats once per module.
+- Finding shape: `findingKit(moduleId, platform, threats)` in `core/finding.ts` builds ids, the standard `target-missing` / `needs-source` / `needs-artifact` / `unsupported-target` notices, and binds platform/threats once per module.
+- Expected failures (bad path, config, report, capture) extend `UserError` (`core/errors.ts`); the CLI prints their message only, and offers a stack trace (`ARE_DEBUG=1`) for anything else.
 - "What is this path?": `inspectTarget()` (`engine/target.ts`); magic-byte sniffing in `formats/magic.ts`.
 
 ## Scan sessions
@@ -54,7 +55,7 @@ Outside a session nothing is cached, so module code — including plugins writte
 against `diagnose(target)` — needs no new parameter.
 
 ## Adding things
-- **A module:** a file in `modules/<platform>/`, added to `BUILTIN_MODULES` in `modules/index.ts`. Presence checks use `presenceModule`; runtime/packaging checks use `runtimeModule` (`modules/kit.ts`); anything else builds findings with `findingKit` and a fixed `protect` with `emitProtect`. Add a test and, if a tool fixes it, a toolbelt entry listing the module id (a test checks ids exist). Then `npm run docs:gen`.
+- **A module:** a file in `modules/<platform>/`, added to `BUILTIN_MODULES` in `modules/index.ts`. Presence checks use `presenceModule`; runtime/packaging checks use `runtimeModule` (`modules/kit.ts`); anything else builds findings with `findingKit` (source-only checks start with `requireSourceDir`) and a fixed `protect` with `emitProtect`. Add a test and, if a tool fixes it, a toolbelt entry listing the module id (a test checks ids exist). Then `npm run docs:gen`.
 - **A platform:** add it to `PLATFORMS` (and `NATIVE_PLATFORMS` if it ships machine code) in `core/types.ts`; map its artifact kind in `formats/artifact.ts` (`EXT_KIND`, `platformForKind`, member filters).
 - **A command:** `cli/commands/<name>.ts` exporting `register<Name>(program)`, wired in `cli/main.ts`.
 - **A format parser:** `formats/`, pure functions over `Buffer`; build a fixture in `test/builders.ts`.

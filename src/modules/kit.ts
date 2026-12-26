@@ -1,7 +1,7 @@
 import { listMembers, type MemberListing } from "../engine/members.js";
-import { emitFiles } from "../engine/scan.js";
+import { emitProtect } from "../engine/scan.js";
 import { findingKit, type FindingSpec } from "../core/finding.js";
-import type { DefenseModule, Finding, Platform, ProtectOptions, ProtectResult, Target } from "../core/types.js";
+import type { DefenseModule, Finding, Platform, Target } from "../core/types.js";
 
 export { isNativeBinary } from "../formats/magic.js";
 
@@ -40,10 +40,12 @@ export function runtimeModule(c: RuntimeModuleConfig): DefenseModule {
       const found = await c.detect(listing, target);
       return found.map((f) => kit.make({ ...f, evidence: f.evidence?.slice(0, 8) }));
     },
-    async protect(_t: Target, options: ProtectOptions): Promise<ProtectResult> {
-      const written = await emitFiles(options, c.guide.dir, { [c.guide.file]: c.guide.text });
-      return { moduleId: c.id, summary: c.guide.summary, written, manualSteps: [`Work through ${c.guide.file}; re-run \`are diagnose\` and \`are verify\` afterwards.`] };
-    },
+    protect: emitProtect(c.id, {
+      subdir: c.guide.dir,
+      files: { [c.guide.file]: c.guide.text },
+      summary: c.guide.summary,
+      manualSteps: [`Work through ${c.guide.file}; re-run \`are diagnose\` and \`are verify\` afterwards.`],
+    }),
   };
 }
 

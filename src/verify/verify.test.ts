@@ -2,7 +2,8 @@ import { describe, it, expect } from "vitest";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { measureRecoverability, compareMetrics, runJadx, type Runner } from "./verify.js";
+import { runJadx, runNm, type Runner } from "./adversary.js";
+import { measureRecoverability, compareMetrics } from "./verify.js";
 import { makeZip, makeDex, makePe } from "../test/builders.js";
 
 async function apk(classes: string[], extra: Record<string, string> = {}): Promise<string> {
@@ -87,7 +88,6 @@ describe("regression: secrets in APK assets", () => {
 
 describe("nm adversary and runtime symbols", () => {
   it("counts only defined symbols; skipped when nm is absent", async () => {
-    const { runNm } = await import("./verify.js");
     const out = "0000000000001000 T _main\n0000000000001010 t _helper\n                 U _printf\n0000000000002000 D _data\n";
     expect((await runNm("x", async () => ({ code: 0, stdout: out, stderr: "" }))).definedSymbols).toBe(3);
     expect((await runNm("x", async () => ({ code: null, stdout: "", stderr: "", missing: true }))).status).toBe("skipped");
