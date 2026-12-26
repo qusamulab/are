@@ -1,4 +1,6 @@
 import path from "node:path";
+import { errorMessage } from "../core/text.js";
+import { UserError } from "../core/errors.js";
 import { platformForKind } from "../formats/artifact.js";
 import { matchesAny, type AreConfig } from "../ci/config.js";
 import { buildReport, sortFindings } from "../ci/report.js";
@@ -14,7 +16,7 @@ import { inspectTarget } from "./target.js";
  * through here so behaviour is identical.
  */
 
-export class TargetError extends Error {}
+export class TargetError extends UserError {}
 
 export interface DiagnoseOptions {
   platform?: Platform;
@@ -91,7 +93,7 @@ async function runModule(m: DefenseModule, target: Target): Promise<Finding[]> {
   try {
     return await m.diagnose(target);
   } catch (err) {
-    const why = err instanceof Error ? err.message : String(err);
+    const why = errorMessage(err);
     return [findingKit(m.id, m.platform, m.threats).info("error", "Module failed", `${m.id} threw while diagnosing: ${why}`)];
   }
 }

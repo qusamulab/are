@@ -1,6 +1,7 @@
 import { X509Certificate } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { findingKit } from "../core/finding.js";
+import { globToRegExp } from "../core/text.js";
 import type { Finding, Platform } from "../core/types.js";
 import { readCapture, tcpStreams, type TcpStream } from "../formats/pcap.js";
 import {
@@ -81,11 +82,6 @@ export interface CaptureOptions {
 const INTERCEPTORS = /mitmproxy|portswigger|burp|charles|fiddler|do_not_trust|proxyman|http ?toolkit|owasp|zap root|telerik|packet ?capture/i;
 
 const ep = (e: { host: string; port: number }) => (e.host.includes(":") ? `[${e.host}]:${e.port}` : `${e.host}:${e.port}`);
-
-function globMatch(value: string, pattern: string): boolean {
-  const re = new RegExp("^" + pattern.split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$", "i");
-  return re.test(value);
-}
 
 /** Records up to (not including) the first ChangeCipherSpec — the plaintext part of a ≤1.2 handshake. */
 function beforeCcs(records: TlsRecord[]): TlsRecord[] {
@@ -179,8 +175,8 @@ function classifyCleartext(stream: TcpStream): CleartextConnection | null {
 export function analyzeCapture(buf: Buffer, opts: CaptureOptions = {}): CaptureAnalysis {
   const packets = readCapture(buf);
   const streams = tcpStreams(packets);
-  const wanted = (names: (string | undefined)[]) =>
-    !opts.hosts?.length || names.some((n) => n && opts.hosts!.some((p) => globMatch(n, p)));
+  const hosts = opts.hosts?.map((h) => globToRegExp(h, "i")) ?? [];
+  const wanted = (names: (string | undefined)[]) => !hosts.length || names.some((n) => n && hosts.some((re) => re.test(n)));
   const tls: TlsConnection[] = [];
   const cleartext: CleartextConnection[] = [];
   for (const st of streams) {
@@ -239,18 +235,15 @@ export function verdictsByHost(a: CaptureAnalysis): HostVerdict[] {
     .sort((x, y) => x.host.localeCompare(y.host));
 }
 
-/** The static module whose remedy applies; capture findings are filed under it. */
-function pinningModuleFor(platform: Platform): string {
-  return platform === "android" || platform === "ios" || platform === "harmonyos"
-    ? `${platform}.ssl-pinning`
-    : "common.pinning-evidence";
-}
+/** Platforms with an `<platform>.ssl-pinning` module; capture findings are filed under it, since its remedy applies. */
+const PLATFORMS_WITH_PINNING_MODULE: ReadonlySet<Platform> = new Set<Platform>(["android", "ios", "harmonyos"]);
 
 const THREATS = ["mitmproxy", "Burp Suite", "Charles", "Frida SSL unpinning", "objection"];
 
 /** Turn a capture analysis into report findings for `diagnose --capture`. */
 export function pinningFindings(a: CaptureAnalysis, platform: Platform): Finding[] {
-  const moduleId = pinningModuleFor(platform);
+  const hasModule = PLATFORMS_WITH_PINNING_MODULE.has(platform);
+  const moduleId = hasModule ? `${platform}.ssl-pinning` : "common.pinning-evidence";
   const kit = findingKit(moduleId, platform, THREATS);
   const verdicts = verdictsByHost(a);
   const line = (v: HostVerdict) =>
@@ -269,7 +262,7 @@ export function pinningFindings(a: CaptureAnalysis, platform: Platform): Finding
         description:
           "In the capture, the app completed TLS handshakes with the intercepting proxy and sent application data through it. Anyone who can get a CA onto the device (or hook the TLS stack) reads and edits this traffic.",
         evidence: bypassed.slice(0, 20).map(line),
-        remediation: `Pin these hosts' public keys; re-record the capture and expect "enforced". ${platform === "android" || platform === "ios" || platform === "harmonyos" ? `\`are protect --module ${moduleId}\` emits a pinning config.` : ""}`.trim(),
+        remediation: `Pin these hosts' public keys; re-record the capture and expect "enforced". ${hasModule ? `\`are protect --module ${moduleId}\` emits a pinning config.` : ""}`.trim(),
       }),
     );
   }

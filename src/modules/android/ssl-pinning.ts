@@ -1,12 +1,6 @@
 import { findingKit } from "../../core/finding.js";
-import { emitFiles, loadTargetUnits, SOURCE_EXTENSIONS } from "../../engine/scan.js";
-import type {
-  DefenseModule,
-  Finding,
-  ProtectOptions,
-  ProtectResult,
-  Target,
-} from "../../core/types.js";
+import { emitProtect, loadTargetUnits, SOURCE_EXTENSIONS } from "../../engine/scan.js";
+import type { DefenseModule, Finding, Target } from "../../core/types.js";
 
 /**
  * Android — TLS certificate pinning.
@@ -24,6 +18,7 @@ import type {
 
 const ID = "android.ssl-pinning";
 const THREATS = ["mitmproxy", "Burp Suite", "Charles", "user-installed CA", "traffic inspection"];
+const kit = findingKit(ID, "android", THREATS);
 
 const PIN_LITERAL = /sha256\/[A-Za-z0-9+/]{43}=/;
 const SOURCE_API = ["CertificatePinner", "pin-set", "TrustKit", "PublicKeyPinning"];
@@ -68,10 +63,10 @@ export const androidSslPinning: DefenseModule = {
   async diagnose(target: Target): Promise<Finding[]> {
     const loaded = await loadTargetUnits(target, { extensions: new Set([...SOURCE_EXTENSIONS, ".xml"]) });
     if (loaded.kind === "missing") {
-      return [findingKit(ID, "android", THREATS).targetMissing(target.path)];
+      return [kit.targetMissing(target.path)];
     }
     if (!loaded.scannable) {
-      return [{ id: `${ID}.unsupported-target`, title: "Target could not be inspected", platform: "android", severity: "info", description: loaded.hint ?? "Point ARE at the app source or a .apk.", threats: THREATS }];
+      return [kit.unsupportedTarget(loaded.hint ?? "Point ARE at the app source or a .apk.")];
     }
     const isSource = loaded.kind === "source-dir";
     const evidence: string[] = [];
@@ -81,43 +76,36 @@ export const androidSslPinning: DefenseModule = {
     }
     if (evidence.length === 0) {
       return [
-        {
-          id: `${ID}.missing`,
+        kit.make({
+          suffix: "missing",
           title: "No TLS certificate pinning found",
-          platform: "android",
           severity: "medium",
           description:
             "No pin literals, <pin-set> or pinning library were found. Anyone who can install a CA certificate on a device can read and modify the app's HTTPS traffic with a proxy, which is the usual first step in mapping its backend.",
-          threats: THREATS,
           evidence: [`scanned ${loaded.units.length} unit(s) of ${loaded.kind}`],
           remediation: "Run `are protect --module android.ssl-pinning` for an OkHttp pinning snippet (and see android.manifest-exposure for network_security_config).",
-        },
+        }),
       ];
     }
     return [
-      {
-        id: `${ID}.present`,
+      kit.make({
+        suffix: "present",
         title: "TLS pinning indicators present",
-        platform: "android",
         severity: "info",
         description:
           "Pinning appears to be configured. Verify a backup pin exists, pins cover every API host, and that pinning can't be disabled by a debug flag in release builds. Frida can still bypass it; keep trust decisions server-side.",
-        threats: THREATS,
         evidence: evidence.slice(0, 20),
-      },
+      }),
     ];
   },
 
-  async protect(_target: Target, options: ProtectOptions): Promise<ProtectResult> {
-    const written = await emitFiles(options, ["android", "ssl-pinning"], { "Pinning.kt": OKHTTP });
-    return {
-      moduleId: ID,
-      summary: "Emitted an OkHttp CertificatePinner helper with primary + backup pin placeholders.",
-      written,
-      manualSteps: [
-        "Compute real SPKI pins (command in Pinning.kt) and keep a backup pin.",
-        "Use the same pins in network_security_config.xml for non-OkHttp stacks.",
-      ],
-    };
-  },
+  protect: emitProtect(ID, {
+    subdir: ["android", "ssl-pinning"],
+    files: { "Pinning.kt": OKHTTP },
+    summary: "Emitted an OkHttp CertificatePinner helper with primary + backup pin placeholders.",
+    manualSteps: [
+      "Compute real SPKI pins (command in Pinning.kt) and keep a backup pin.",
+      "Use the same pins in network_security_config.xml for non-OkHttp stacks.",
+    ],
+  }),
 };

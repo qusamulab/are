@@ -155,7 +155,7 @@ export async function readArtifactUnits(
 ): Promise<ScanUnit[]> {
   const buf = await loadArtifact(targetPath);
 
-  if (kind === "pe" || kind === "macho" || kind === "elf") {
+  if (isNativeKind(kind)) {
     return [{ name: path.basename(targetPath), text: extractStrings(buf) }];
   }
   if (kind === "firmware") {

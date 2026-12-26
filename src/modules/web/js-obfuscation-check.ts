@@ -1,6 +1,7 @@
+import { findingKit } from "../../core/finding.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { guardTarget, walkSource } from "../../engine/scan.js";
+import { requireSourceDir, walkSource } from "../../engine/scan.js";
 import type { DefenseModule, Finding, Target } from "../../core/types.js";
 
 /**
@@ -13,7 +14,9 @@ import type { DefenseModule, Finding, Target } from "../../core/types.js";
  * and whether a build config requests it.
  */
 
+const ID = "web.js-obfuscation-check";
 const THREATS = ["js-beautify", "DevTools", "REA javascript analysis", "static reading"];
+const kit = findingKit(ID, "web", THREATS);
 
 const MINIFY_CONFIG = [
   /minify\s*:\s*true/i,
@@ -38,7 +41,7 @@ function looksMinified(text: string): boolean {
 }
 
 export const webJsObfuscationCheck: DefenseModule = {
-  id: "web.js-obfuscation-check",
+  id: ID,
   name: "Web JS obfuscation check",
   platform: "web",
   description:
@@ -50,13 +53,7 @@ export const webJsObfuscationCheck: DefenseModule = {
   },
 
   async diagnose(target: Target): Promise<Finding[]> {
-    const guard = await guardTarget(
-      target,
-      this.id,
-      "web",
-      THREATS,
-      "Point ARE at the built output directory (e.g. dist/) to judge what actually ships.",
-    );
+    const guard = await requireSourceDir(target, kit, "Point ARE at the built output directory (e.g. dist/) to judge what actually ships.");
     if (guard) return [guard];
 
     // Only look at emitted JS, skipping obvious source dirs.
@@ -95,49 +92,43 @@ export const webJsObfuscationCheck: DefenseModule = {
 
     if (jsFiles.length === 0) {
       return [
-        {
-          id: `${this.id}.no-output`,
+        kit.make({
+          suffix: "no-output",
           title: "No emitted JavaScript found",
-          platform: "web",
           severity: configMatch.length > 0 ? "info" : "low",
           description:
             configMatch.length > 0
               ? "No built JS to measure, but a minifier is configured in the build. Re-run against dist/ to confirm the output is actually minified."
               : "No built JS found and no minifier configured. Build the project and re-run against the output directory.",
-          threats: THREATS,
           evidence: configMatch,
-        },
+        }),
       ];
     }
 
     if (readable > minified) {
       return [
-        {
-          id: `${this.id}.readable`,
+        kit.make({
+          suffix: "readable",
           title: "Shipped JavaScript looks un-minified",
-          platform: "web",
           severity: "medium",
           description:
             `${readable} of ${jsFiles.length} JS file(s) look un-minified. Readable client JS lets anyone map your app logic directly from the bundle. Minification is the baseline; name/string/control-flow obfuscation raises the bar for high-value logic.`,
-          threats: THREATS,
           evidence: readableSamples,
           remediation:
             "Enable production minification (esbuild/terser). For sensitive logic add javascript-obfuscator (string array + control-flow flattening), or move the logic server-side / to WebAssembly.",
-        },
+        }),
       ];
     }
 
     return [
-      {
-        id: `${this.id}.minified`,
+      kit.make({
+        suffix: "minified",
         title: "Shipped JavaScript is minified",
-        platform: "web",
         severity: "info",
         description:
           `${minified} of ${jsFiles.length} JS file(s) look minified. Minification is the baseline; for high-value logic consider stronger obfuscation or moving it off the client.`,
-        threats: THREATS,
         evidence: configMatch.length ? configMatch : undefined,
-      },
+      }),
     ];
   },
 };

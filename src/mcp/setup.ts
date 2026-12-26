@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile, copyFile, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { UserError } from "../core/errors.js";
 
 /**
  * `are setup`: register the ARE MCP server with an agent client by merging one
@@ -20,7 +21,7 @@ export interface ClientSpec {
   scope: "project" | "user";
 }
 
-export class SetupError extends Error {}
+export class SetupError extends UserError {}
 
 export function clientSpec(client: Client, opts: { cwd: string; home?: string; platform?: NodeJS.Platform }): ClientSpec {
   const home = opts.home ?? os.homedir();

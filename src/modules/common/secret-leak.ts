@@ -1,14 +1,7 @@
 import { findingKit } from "../../core/finding.js";
-import { emitFiles, loadTargetUnits, SOURCE_EXTENSIONS } from "../../engine/scan.js";
+import { emitProtect, loadTargetUnits, SOURCE_EXTENSIONS } from "../../engine/scan.js";
 import { findSecrets, type SecretClass } from "../../analysis/secrets.js";
-import type {
-  DefenseModule,
-  Finding,
-  ProtectOptions,
-  ProtectResult,
-  Severity,
-  Target,
-} from "../../core/types.js";
+import type { DefenseModule, Finding, Severity, Target } from "../../core/types.js";
 
 /**
  * Common — secret leakage.
@@ -117,25 +110,23 @@ export const commonSecretLeak: DefenseModule = {
   },
 
   async diagnose(target: Target): Promise<Finding[]> {
+    const kit = findingKit(ID, target.platform, THREATS);
     const loaded = await loadTargetUnits(target, {
       extensions: EXTENSIONS,
       includeResources: true,
       includeName: (n) => n === ".env" || n.startsWith(".env."),
     });
-    const platform = target.platform;
     if (loaded.kind === "missing") {
-      return [findingKit(ID, platform, THREATS).targetMissing(target.path)];
+      return [kit.targetMissing(target.path)];
     }
     if (!loaded.scannable) {
       return [
-        {
-          id: `${ID}.unsupported-target`,
+        kit.make({
+          suffix: "unsupported-target",
           title: "Target could not be inspected",
-          platform,
           severity: "info",
           description: loaded.hint ?? "Point ARE at a source/build directory or a packaged artifact.",
-          threats: THREATS,
-        },
+        }),
       ];
     }
 
@@ -160,43 +151,40 @@ export const commonSecretLeak: DefenseModule = {
       const evidence = [...bucket.values()].slice(0, MAX_EVIDENCE).map(
         (e) => `${e.label} ${e.redacted} in ${[...e.where].slice(0, 3).join(", ")}${e.where.size > 3 ? ` (+${e.where.size - 3} more)` : ""}`,
       );
-      findings.push({
-        id: `${ID}.${meta.suffix}`,
-        title: `${meta.title} (${bucket.size})`,
-        platform,
-        severity: meta.severity,
-        description: meta.description,
-        threats: THREATS,
-        evidence,
-        remediation: meta.remediation,
-      });
+      findings.push(
+        kit.make({
+          suffix: meta.suffix,
+          title: `${meta.title} (${bucket.size})`,
+          severity: meta.severity,
+          description: meta.description,
+          evidence,
+          remediation: meta.remediation,
+        }),
+      );
     }
 
     if (findings.length === 0) {
-      findings.push({
-        id: `${ID}.none`,
-        title: "No embedded secrets recognised",
-        platform,
-        severity: "info",
-        description:
-          "No provider-format keys or high-entropy secret assignments were found. This detects well-known formats only; it cannot prove a custom secret is absent.",
-        threats: THREATS,
-        evidence: [`scanned ${loaded.units.length} unit(s)`],
-      });
+      findings.push(
+        kit.make({
+          suffix: "none",
+          title: "No embedded secrets recognised",
+          severity: "info",
+          description:
+            "No provider-format keys or high-entropy secret assignments were found. This detects well-known formats only; it cannot prove a custom secret is absent.",
+          evidence: [`scanned ${loaded.units.length} unit(s)`],
+        }),
+      );
     }
     return findings;
   },
 
-  async protect(_target: Target, options: ProtectOptions): Promise<ProtectResult> {
-    const written = await emitFiles(options, ["common", "secret-leak"], { "SECRETS.md": GUIDE });
-    return {
-      moduleId: ID,
-      summary: "Emitted a secret-leak response checklist (rotate, relocate, restrict, prevent).",
-      written,
-      manualSteps: [
-        "Rotate any credential reported by `are diagnose` before anything else.",
-        "Add secret scanning (gitleaks) to pre-commit and CI.",
-      ],
-    };
-  },
+  protect: emitProtect(ID, {
+    subdir: ["common", "secret-leak"],
+    files: { "SECRETS.md": GUIDE },
+    summary: "Emitted a secret-leak response checklist (rotate, relocate, restrict, prevent).",
+    manualSteps: [
+      "Rotate any credential reported by `are diagnose` before anything else.",
+      "Add secret scanning (gitleaks) to pre-commit and CI.",
+    ],
+  }),
 };

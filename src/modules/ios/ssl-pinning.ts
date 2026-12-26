@@ -1,12 +1,6 @@
 import { findingKit } from "../../core/finding.js";
-import { emitFiles, loadTargetUnits } from "../../engine/scan.js";
-import type {
-  DefenseModule,
-  Finding,
-  ProtectOptions,
-  ProtectResult,
-  Target,
-} from "../../core/types.js";
+import { emitProtect, loadTargetUnits } from "../../engine/scan.js";
+import type { DefenseModule, Finding, Target } from "../../core/types.js";
 
 /**
  * iOS — TLS certificate pinning.
@@ -22,6 +16,7 @@ import type {
 
 const ID = "ios.ssl-pinning";
 const THREATS = ["mitmproxy", "Burp Suite", "Charles", "SSL Kill Switch", "traffic inspection"];
+const kit = findingKit(ID, "ios", THREATS);
 
 const SOURCE_API = [
   "NSPinnedDomains",
@@ -80,52 +75,45 @@ export const iosSslPinning: DefenseModule = {
   async diagnose(target: Target): Promise<Finding[]> {
     const loaded = await loadTargetUnits(target);
     if (loaded.kind === "missing") {
-      return [findingKit(ID, "ios", THREATS).targetMissing(target.path)];
+      return [kit.targetMissing(target.path)];
     }
     if (!loaded.scannable) {
-      return [{ id: `${ID}.unsupported-target`, title: "Target could not be inspected", platform: "ios", severity: "info", description: loaded.hint ?? "Point ARE at the app source or an .ipa.", threats: THREATS }];
+      return [kit.unsupportedTarget(loaded.hint ?? "Point ARE at the app source or an .ipa.")];
     }
     const markers = loaded.kind === "source-dir" ? SOURCE_API : ARTIFACT_MARKERS;
     const evidence = loaded.units.filter((u) => markers.some((m) => u.text.includes(m))).map((u) => u.name);
     if (evidence.length === 0) {
       return [
-        {
-          id: `${ID}.missing`,
+        kit.make({
+          suffix: "missing",
           title: "No TLS certificate pinning found",
-          platform: "ios",
           severity: "medium",
           description:
             "No NSPinnedDomains, TrustKit or trust-evaluator pinning was found. Anyone who can install a profile with a CA on a device can read and modify the app's HTTPS traffic with a proxy.",
-          threats: THREATS,
           evidence: [`scanned ${loaded.units.length} unit(s) of ${loaded.kind}`],
           remediation: "Run `are protect --module ios.ssl-pinning` for an ATS NSPinnedDomains snippet.",
-        },
+        }),
       ];
     }
     return [
-      {
-        id: `${ID}.present`,
+      kit.make({
+        suffix: "present",
         title: "TLS pinning indicators present",
-        platform: "ios",
         severity: "info",
         description:
           "Pinning appears to be configured. Verify a backup pin exists and that every API host is covered. Tools like SSL Kill Switch / Frida can bypass it on a jailbroken device; keep trust decisions server-side.",
-        threats: THREATS,
         evidence: evidence.slice(0, 20),
-      },
+      }),
     ];
   },
 
-  async protect(_target: Target, options: ProtectOptions): Promise<ProtectResult> {
-    const written = await emitFiles(options, ["ios", "ssl-pinning"], { "ATS-pinning.plist.xml": PLIST });
-    return {
-      moduleId: ID,
-      summary: "Emitted an Info.plist NSPinnedDomains snippet with primary + backup pin placeholders.",
-      written,
-      manualSteps: [
-        "Compute real SPKI pins (command in the file) and keep a backup pin.",
-        "Merge the snippet into Info.plist; test against staging before release.",
-      ],
-    };
-  },
+  protect: emitProtect(ID, {
+    subdir: ["ios", "ssl-pinning"],
+    files: { "ATS-pinning.plist.xml": PLIST },
+    summary: "Emitted an Info.plist NSPinnedDomains snippet with primary + backup pin placeholders.",
+    manualSteps: [
+      "Compute real SPKI pins (command in the file) and keep a backup pin.",
+      "Merge the snippet into Info.plist; test against staging before release.",
+    ],
+  }),
 };

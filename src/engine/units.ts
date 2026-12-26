@@ -1,5 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { errorMessage } from "../core/text.js";
 import { extractStrings, looksTextual, readArtifactUnits, type ArtifactKind, type ScanUnit } from "../formats/artifact.js";
 import type { Target } from "../core/types.js";
 import { loadFirmware, rootfsFiles } from "./firmware.js";
@@ -121,7 +122,7 @@ export function loadTargetUnits(target: Target, options: WalkOptions = {}): Prom
       if (kind === "firmware") return { kind, scannable: true, units: await firmwareUnits(target.path) };
       return { kind, scannable: true, units: await readArtifactUnits(target.path, kind, { includeResources: options.includeResources }) };
     } catch (err) {
-      return { kind, scannable: false, units: [], hint: err instanceof Error ? err.message : String(err) };
+      return { kind, scannable: false, units: [], hint: errorMessage(err) };
     }
   });
 }

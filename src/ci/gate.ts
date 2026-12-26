@@ -1,3 +1,4 @@
+import { UserError } from "../core/errors.js";
 import { SEVERITY_WEIGHT, severityAtLeast, type Finding, type Report, type Severity } from "../core/types.js";
 
 /**
@@ -125,4 +126,4 @@ export function parseBaseline(text: string): Report {
   return parseReport(text, "baseline");
 }
 
-export class ReportFileError extends Error {}
+export class ReportFileError extends UserError {}

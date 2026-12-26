@@ -15,6 +15,7 @@ import type { DefenseModule, Finding, Target } from "../../core/types.js";
 
 const ID = "web.wasm-exposure";
 const THREATS = ["wasm2wat", "wasm-decompile", "Ghidra wasm loader", "DevTools Sources", "DWARF debugging"];
+const kit = findingKit(ID, "web", THREATS);
 
 export const webWasmExposure: DefenseModule = {
   id: ID,
@@ -31,7 +32,7 @@ export const webWasmExposure: DefenseModule = {
   async diagnose(target: Target): Promise<Finding[]> {
     const listing = await listMembers(target.path);
     if (!listing) {
-      return [findingKit(ID, "web", THREATS).targetMissing(target.path)];
+      return [kit.targetMissing(target.path)];
     }
     const wasms = findMembers(listing, /\.wasm$/i);
     if (wasms.length === 0) return []; // no WebAssembly: nothing to say
@@ -52,54 +53,54 @@ export const webWasmExposure: DefenseModule = {
 
     const findings: Finding[] = [];
     if (dwarf.length) {
-      findings.push({
-        id: `${ID}.dwarf`,
-        title: `WebAssembly ships DWARF debug info (${dwarf.length})`,
-        platform: "web",
-        severity: "high",
-        description:
-          "DWARF sections restore source file paths, types, struct layouts and variable names; Chrome DevTools can step through the original C/C++/Rust source with the right extension.",
-        threats: THREATS,
-        evidence: dwarf.slice(0, 10),
-        remediation: "Strip debug info for release (wasm-strip, `wasm-opt -g` off, Emscripten without -g, Rust `strip = true`). Keep a separate debug build privately.",
-      });
+      findings.push(
+        kit.make({
+          suffix: "dwarf",
+          title: `WebAssembly ships DWARF debug info (${dwarf.length})`,
+          severity: "high",
+          description:
+            "DWARF sections restore source file paths, types, struct layouts and variable names; Chrome DevTools can step through the original C/C++/Rust source with the right extension.",
+          evidence: dwarf.slice(0, 10),
+          remediation: "Strip debug info for release (wasm-strip, `wasm-opt -g` off, Emscripten without -g, Rust `strip = true`). Keep a separate debug build privately.",
+        }),
+      );
     }
     if (names.length) {
-      findings.push({
-        id: `${ID}.names`,
-        title: `WebAssembly ships function names (${names.length})`,
-        platform: "web",
-        severity: "medium",
-        description:
-          'The `name` custom section is present, so disassemblers and DevTools show real function and local names instead of "func_123".',
-        threats: THREATS,
-        evidence: names.slice(0, 10),
-        remediation: "Remove the name section (wasm-strip, `wasm-opt --strip-debug`, Emscripten without --profiling-funcs).",
-      });
+      findings.push(
+        kit.make({
+          suffix: "names",
+          title: `WebAssembly ships function names (${names.length})`,
+          severity: "medium",
+          description:
+            'The `name` custom section is present, so disassemblers and DevTools show real function and local names instead of "func_123".',
+          evidence: names.slice(0, 10),
+          remediation: "Remove the name section (wasm-strip, `wasm-opt --strip-debug`, Emscripten without --profiling-funcs).",
+        }),
+      );
     }
     if (mapped.length) {
-      findings.push({
-        id: `${ID}.source-map`,
-        title: `WebAssembly points at a source map (${mapped.length})`,
-        platform: "web",
-        severity: "medium",
-        description: "A sourceMappingURL section directs tools to a map that can restore the original source locations.",
-        threats: THREATS,
-        evidence: mapped.slice(0, 10),
-        remediation: "Remove the sourceMappingURL section and do not deploy the .wasm.map.",
-      });
+      findings.push(
+        kit.make({
+          suffix: "source-map",
+          title: `WebAssembly points at a source map (${mapped.length})`,
+          severity: "medium",
+          description: "A sourceMappingURL section directs tools to a map that can restore the original source locations.",
+          evidence: mapped.slice(0, 10),
+          remediation: "Remove the sourceMappingURL section and do not deploy the .wasm.map.",
+        }),
+      );
     }
     if (findings.length === 0 && stripped.length) {
-      findings.push({
-        id: `${ID}.stripped`,
-        title: `WebAssembly modules are stripped (${stripped.length})`,
-        platform: "web",
-        severity: "info",
-        description:
-          "No name, DWARF or source-map sections. The code is still disassemblable (wasm2wat/Ghidra) — stripping removes names, not logic — so don't treat Wasm as a place to hide secrets.",
-        threats: THREATS,
-        evidence: stripped.slice(0, 10),
-      });
+      findings.push(
+        kit.make({
+          suffix: "stripped",
+          title: `WebAssembly modules are stripped (${stripped.length})`,
+          severity: "info",
+          description:
+            "No name, DWARF or source-map sections. The code is still disassemblable (wasm2wat/Ghidra) — stripping removes names, not logic — so don't treat Wasm as a place to hide secrets.",
+          evidence: stripped.slice(0, 10),
+        }),
+      );
     }
     return findings;
   },

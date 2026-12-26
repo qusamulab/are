@@ -1,13 +1,7 @@
 import { findingKit } from "../../core/finding.js";
 import { findMembers, listMembers, readText } from "../../engine/members.js";
-import { emitFiles } from "../../engine/scan.js";
-import type {
-  DefenseModule,
-  Finding,
-  ProtectOptions,
-  ProtectResult,
-  Target,
-} from "../../core/types.js";
+import { emitProtect } from "../../engine/scan.js";
+import type { DefenseModule, Finding, Target } from "../../core/types.js";
 import { NATIVE_PLATFORMS } from "../../core/types.js";
 
 /**
@@ -66,10 +60,10 @@ export const commonFlutterExposure: DefenseModule = {
   },
 
   async diagnose(target: Target): Promise<Finding[]> {
-    const platform = target.platform;
+    const kit = findingKit(ID, target.platform, THREATS);
     const listing = await listMembers(target.path);
     if (!listing) {
-      return [findingKit(ID, platform, THREATS).targetMissing(target.path)];
+      return [kit.targetMissing(target.path)];
     }
     const findings: Finding[] = [];
 
@@ -81,30 +75,30 @@ export const commonFlutterExposure: DefenseModule = {
 
     if (isArtifact && (engine.length || aot.length || kernel.length)) {
       if (kernel.length) {
-        findings.push({
-          id: `${ID}.debug-build`,
-          title: "Flutter debug/JIT build: Dart kernel is shipped",
-          platform,
-          severity: "high",
-          description:
-            "flutter_assets contains the Dart kernel snapshot. That is the whole program as a high-level IR, which decompiles to near-source Dart — this is a debug/JIT build, not a release AOT build.",
-          threats: THREATS,
-          evidence: kernel.map((m) => m.name).slice(0, 5),
-          remediation:
-            "Ship only `flutter build ... --release` output. Debug and profile builds must never reach users.",
-        });
+        findings.push(
+          kit.make({
+            suffix: "debug-build",
+            title: "Flutter debug/JIT build: Dart kernel is shipped",
+            severity: "high",
+            description:
+              "flutter_assets contains the Dart kernel snapshot. That is the whole program as a high-level IR, which decompiles to near-source Dart — this is a debug/JIT build, not a release AOT build.",
+            evidence: kernel.map((m) => m.name).slice(0, 5),
+            remediation:
+              "Ship only `flutter build ... --release` output. Debug and profile builds must never reach users.",
+          }),
+        );
       } else {
-        findings.push({
-          id: `${ID}.aot-detected`,
-          title: "Flutter AOT app: confirm it was built with --obfuscate",
-          platform,
-          severity: "low",
-          description:
-            "A Flutter release app was detected. Whether class and function names in the AOT snapshot are obfuscated can't be proven from the artifact; without --obfuscate they remain recoverable with tools like Blutter. Check the build command (or run `are diagnose` on the source tree).",
-          threats: THREATS,
-          evidence: [...aot, ...engine].map((m) => m.name).slice(0, 5),
-          remediation: "Build with `--obfuscate --split-debug-info=<dir>` and archive the symbols privately.",
-        });
+        findings.push(
+          kit.make({
+            suffix: "aot-detected",
+            title: "Flutter AOT app: confirm it was built with --obfuscate",
+            severity: "low",
+            description:
+              "A Flutter release app was detected. Whether class and function names in the AOT snapshot are obfuscated can't be proven from the artifact; without --obfuscate they remain recoverable with tools like Blutter. Check the build command (or run `are diagnose` on the source tree).",
+            evidence: [...aot, ...engine].map((m) => m.name).slice(0, 5),
+            remediation: "Build with `--obfuscate --split-debug-info=<dir>` and archive the symbols privately.",
+          }),
+        );
       }
     }
 
@@ -124,41 +118,34 @@ export const commonFlutterExposure: DefenseModule = {
         }
         findings.push(
           obfuscates
-            ? {
-                id: `${ID}.obfuscate-configured`,
+            ? kit.make({
+                suffix: "obfuscate-configured",
                 title: "Flutter build uses --obfuscate",
-                platform,
                 severity: "info",
                 description: "A build script or CI file passes --obfuscate. Confirm it is on every release build and that --split-debug-info symbols are archived privately.",
-                threats: THREATS,
-              }
-            : {
-                id: `${ID}.no-obfuscate`,
+              })
+            : kit.make({
+                suffix: "no-obfuscate",
                 title: "No --obfuscate found in any build script",
-                platform,
                 severity: "medium",
                 description:
                   "This is a Flutter project, but no CI/build file passes --obfuscate. Without it, class, method and field names stay in the AOT snapshot and tools like Blutter rebuild a readable program structure.",
-                threats: THREATS,
                 evidence: [`scanned ${buildFiles.length} build/CI file(s)`],
                 remediation: "Add `--obfuscate --split-debug-info=build/symbols` to release builds. `are protect --module common.flutter-exposure` emits a guide.",
-              },
+              }),
         );
       }
     }
     return findings;
   },
 
-  async protect(_target: Target, options: ProtectOptions): Promise<ProtectResult> {
-    const written = await emitFiles(options, ["common", "flutter-exposure"], { "FLUTTER-HARDENING.md": GUIDE });
-    return {
-      moduleId: ID,
-      summary: "Emitted a Flutter hardening guide (obfuscation flags, symbol archiving, TLS pinning).",
-      written,
-      manualSteps: [
-        "Add --obfuscate --split-debug-info to every release build command.",
-        "Archive build/symbols per release; never ship it.",
-      ],
-    };
-  },
+  protect: emitProtect(ID, {
+    subdir: ["common", "flutter-exposure"],
+    files: { "FLUTTER-HARDENING.md": GUIDE },
+    summary: "Emitted a Flutter hardening guide (obfuscation flags, symbol archiving, TLS pinning).",
+    manualSteps: [
+      "Add --obfuscate --split-debug-info to every release build command.",
+      "Archive build/symbols per release; never ship it.",
+    ],
+  }),
 };

@@ -1,3 +1,5 @@
+import { UserError } from "../core/errors.js";
+
 /**
  * Packet captures: pcap / pcapng → IPv4/IPv6 → TCP streams.
  *
@@ -14,7 +16,7 @@ export interface Packet {
   data: Buffer;
 }
 
-export class CaptureError extends Error {}
+export class CaptureError extends UserError {}
 
 const MAX_PACKETS = 2_000_000;
 const MAX_STREAM_BYTES = 16 * 1024 * 1024;

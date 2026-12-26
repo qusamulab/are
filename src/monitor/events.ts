@@ -11,7 +11,7 @@ import { PLATFORMS, isPlatform, type Platform } from "../core/types.js";
  * Kohaku (see the toolbelt).
  *
  * This module holds only the pure logic (validation + aggregation); the HTTP
- * wiring lives in the CLI so it stays trivially testable.
+ * ingest is `server.ts`, and the CLI adds storage and printing.
  */
 
 /** A single runtime detection reported by an instrumented app. */
@@ -106,7 +106,7 @@ function bump(map: Record<string, number>, key: string): void {
 }
 
 /** Aggregate a batch of events into counts for display. */
-export function summarize(events: ThreatEvent[]): MonitorSummary {
+export function summarize(events: readonly ThreatEvent[]): MonitorSummary {
   const summary: MonitorSummary = {
     total: events.length,
     distinctDevices: 0,

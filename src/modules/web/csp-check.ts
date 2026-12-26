@@ -15,6 +15,7 @@ import type { DefenseModule, Finding, Target } from "../../core/types.js";
 
 const ID = "web.csp-check";
 const THREATS = ["script injection", "tampered third-party script", "userscript / extension patching"];
+const kit = findingKit(ID, "web", THREATS);
 const EXTENSIONS = new Set([".html", ".htm", ".json", ".toml", ".conf", ".js", ".mjs", ".cjs", ".ts", ".yml", ".yaml"]);
 const CONFIG_NAMES = new Set(["_headers", ".htaccess", "nginx.conf"]);
 
@@ -32,10 +33,10 @@ export const webCspCheck: DefenseModule = {
   async diagnose(target: Target): Promise<Finding[]> {
     const loaded = await loadTargetUnits(target, { extensions: EXTENSIONS, includeName: (n) => CONFIG_NAMES.has(n) });
     if (loaded.kind === "missing") {
-      return [findingKit(ID, "web", THREATS).targetMissing(target.path)];
+      return [kit.targetMissing(target.path)];
     }
     if (!loaded.scannable) {
-      return [{ id: `${ID}.unsupported-target`, title: "Target could not be inspected", platform: "web", severity: "info", description: loaded.hint ?? "Point ARE at the web app source or build output.", threats: THREATS }];
+      return [kit.unsupportedTarget(loaded.hint ?? "Point ARE at the web app source or build output.")];
     }
 
     const htmlFiles = loaded.units.filter((u) => /\.html?$/i.test(u.name));
@@ -47,17 +48,15 @@ export const webCspCheck: DefenseModule = {
     if (policies.length === 0) {
       if (htmlFiles.length === 0) return []; // nothing page-like to apply a CSP to
       return [
-        {
-          id: `${ID}.missing`,
+        kit.make({
+          suffix: "missing",
           title: "No Content-Security-Policy found in the project",
-          platform: "web",
           severity: "low",
           description:
             "No CSP was found in any <meta> tag or server-config file. If your host or CDN adds the header at runtime ARE can't see it — verify with `curl -I`. Without a CSP, an injected or tampered script runs with full access to the page.",
-          threats: THREATS,
           evidence: [`scanned ${htmlFiles.length} HTML file(s)`],
           remediation: "Send a strict CSP (nonce- or hash-based script-src, no 'unsafe-inline'/'unsafe-eval'), starting in Report-Only mode.",
-        },
+        }),
       ];
     }
 
@@ -71,27 +70,27 @@ export const webCspCheck: DefenseModule = {
       }
     }
     for (const [id, { detail, where }] of byIssue) {
-      findings.push({
-        id: `${ID}.${id}`,
-        title: `Weak CSP: ${id}`,
-        platform: "web",
-        severity: id === "wildcard-script-src" || id === "unsafe-eval" ? "medium" : "low",
-        description: `A CSP is present but ${detail}, which largely defeats its protection against injected or tampered scripts.`,
-        threats: THREATS,
-        evidence: [...where].slice(0, 10),
-        remediation: "Use nonces or hashes (with 'strict-dynamic') instead; remove unsafe-* and broad host/scheme sources.",
-      });
+      findings.push(
+        kit.make({
+          suffix: id,
+          title: `Weak CSP: ${id}`,
+          severity: id === "wildcard-script-src" || id === "unsafe-eval" ? "medium" : "low",
+          description: `A CSP is present but ${detail}, which largely defeats its protection against injected or tampered scripts.`,
+          evidence: [...where].slice(0, 10),
+          remediation: "Use nonces or hashes (with 'strict-dynamic') instead; remove unsafe-* and broad host/scheme sources.",
+        }),
+      );
     }
     if (findings.length === 0) {
-      findings.push({
-        id: `${ID}.ok`,
-        title: "CSP restricts script execution",
-        platform: "web",
-        severity: "info",
-        description: "A CSP is configured and its script directive has no unsafe-inline, unsafe-eval or wildcard sources.",
-        threats: THREATS,
-        evidence: [...new Set(policies.map((p) => p.where))].slice(0, 10),
-      });
+      findings.push(
+        kit.make({
+          suffix: "ok",
+          title: "CSP restricts script execution",
+          severity: "info",
+          description: "A CSP is configured and its script directive has no unsafe-inline, unsafe-eval or wildcard sources.",
+          evidence: [...new Set(policies.map((p) => p.where))].slice(0, 10),
+        }),
+      );
     }
     return findings;
   },

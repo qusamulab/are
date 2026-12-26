@@ -1,6 +1,7 @@
+import { findingKit } from "../../core/finding.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { guardTarget, walkSource } from "../../engine/scan.js";
+import { requireSourceDir, walkSource } from "../../engine/scan.js";
 import type { DefenseModule, Finding, Target } from "../../core/types.js";
 
 /**
@@ -13,7 +14,9 @@ import type { DefenseModule, Finding, Target } from "../../core/types.js";
  * whether stripping is configured.
  */
 
+const ID = "macos.symbol-exposure";
 const THREATS = ["Ghidra", "IDA", "Hopper", "nm", "symbol table"];
+const kit = findingKit(ID, "macos", THREATS);
 
 /** Build settings that indicate symbol stripping is configured for release. */
 const STRIP_INDICATORS = [
@@ -26,7 +29,7 @@ const STRIP_INDICATORS = [
 ];
 
 export const macosSymbolExposure: DefenseModule = {
-  id: "macos.symbol-exposure",
+  id: ID,
   name: "macOS symbol exposure",
   platform: "macos",
   description:
@@ -38,26 +41,15 @@ export const macosSymbolExposure: DefenseModule = {
   },
 
   async diagnose(target: Target): Promise<Finding[]> {
-    const guard = await guardTarget(
-      target,
-      this.id,
-      "macos",
-      THREATS,
-      "Point ARE at the source directory containing your Xcode project / build settings.",
-    );
+    const guard = await requireSourceDir(target, kit, "Point ARE at the source directory containing your Xcode project / build settings.");
     if (guard) return [guard];
 
     const files = await walkSource(target.path, {
       extensions: new Set([".pbxproj", ".xcconfig", ".txt", ".cmake", ".plist"]),
     });
-    // .pbxproj has no listed extension; include project.pbxproj explicitly.
-    const projFiles = await walkSource(target.path, {
-      extensions: new Set([".pbxproj"]),
-    });
-    const all = [...new Set([...files, ...projFiles])];
 
     const evidence: string[] = [];
-    for (const file of all) {
+    for (const file of files) {
       const text = await fs.readFile(file, "utf8").catch(() => "");
       if (STRIP_INDICATORS.some((i) => text.includes(i))) {
         evidence.push(path.relative(target.path, file));
@@ -66,32 +58,28 @@ export const macosSymbolExposure: DefenseModule = {
 
     if (evidence.length > 0) {
       return [
-        {
-          id: `${this.id}.stripped`,
+        kit.make({
+          suffix: "stripped",
           title: "Symbol stripping configured",
-          platform: "macos",
           severity: "info",
           description:
             "Build settings indicate symbol stripping for release. Confirm it applies to the Release configuration and that the Hardened Runtime is on.",
-          threats: THREATS,
           evidence,
-        },
+        }),
       ];
     }
 
     return [
-      {
-        id: `${this.id}.exposed`,
+      kit.make({
+        suffix: "exposed",
         title: "Symbols likely shipped unstripped",
-        platform: "macos",
         severity: "medium",
         description:
           "No symbol-stripping build settings were found. If the binary ships with its symbol table, Ghidra/IDA/Hopper recover function names and labels, making the decompiled output substantially easier to read.",
-        threats: THREATS,
-        evidence: [`scanned ${all.length} build/config file(s), 0 matched`],
+        evidence: [`scanned ${files.length} build/config file(s), 0 matched`],
         remediation:
           "Set DEPLOYMENT_POSTPROCESSING = YES, STRIP_INSTALLED_PRODUCT = YES and STRIP_STYLE = all for the Release config; keep dSYMs separately for your own symbolication.",
-      },
+      }),
     ];
   },
 };

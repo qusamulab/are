@@ -29,6 +29,7 @@ Plugins run with full privileges, like any imported code — only list ones you 
 Helpers are exported from `dist/engine/scan.js`: `presenceModule` (declarative
 "is this defense present?" modules), `scanTarget` / `loadTargetUnits` /
 `scanSource` (text of a source tree or artifact), `inspectTarget` (exists / kind),
-`findingKit` (ids, platform and threats bound once; standard notices) and
+`findingKit` (ids, platform and threats bound once; standard notices),
+`requireSourceDir` (the notice to return when a source-only check gets an artifact) and
 `emitFiles` / `emitProtect`. Inside `are diagnose` these share the run's scan
 session, so a plugin re-reading the target costs nothing extra.

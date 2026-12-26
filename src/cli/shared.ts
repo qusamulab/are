@@ -1,6 +1,7 @@
 import pc from "picocolors";
 import path from "node:path";
 import { appendFile, writeFile } from "node:fs/promises";
+import { moduleOfFinding } from "../core/finding.js";
 import { registry } from "../core/registry.js";
 import { loadProject, type Project } from "../ci/project.js";
 import { toolsForModule } from "../toolbelt/index.js";
@@ -31,8 +32,7 @@ export function printFinding(f: Finding): void {
   // Surface concrete tools that remedy this finding's module (actionable only
   // when there's something to fix, so we skip info-level confirmations).
   if (f.severity !== "info") {
-    const moduleId = f.id.split(".").slice(0, 2).join(".");
-    const tools = toolsForModule(moduleId);
+    const tools = toolsForModule(moduleOfFinding(f));
     if (tools.length) {
       console.log(pc.blue(`  tools: ${tools.map((t) => t.name).join(", ")}`));
     }

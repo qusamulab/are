@@ -25,7 +25,7 @@ export interface AnomalyOptions {
 }
 
 /** Surface devices/apps whose event count in any sliding window exceeds a threshold. */
-export function findAnomalies(events: ThreatEvent[], opts: AnomalyOptions = {}): Anomaly[] {
+export function findAnomalies(events: readonly ThreatEvent[], opts: AnomalyOptions = {}): Anomaly[] {
   const windowMs = opts.windowMs ?? 5 * 60_000;
   const deviceT = opts.deviceThreshold ?? 10;
   const appT = opts.appThreshold ?? 50;

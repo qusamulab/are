@@ -1,15 +1,8 @@
 import { findingKit } from "../../core/finding.js";
 import { parseAsar } from "../../formats/asar.js";
 import { findMembers, listMembers } from "../../engine/members.js";
-import { emitFiles } from "../../engine/scan.js";
-import type {
-  DefenseModule,
-  Finding,
-  Platform,
-  ProtectOptions,
-  ProtectResult,
-  Target,
-} from "../../core/types.js";
+import { emitProtect } from "../../engine/scan.js";
+import type { DefenseModule, Finding, Platform, Target } from "../../core/types.js";
 
 /**
  * Common — Electron exposure.
@@ -56,10 +49,10 @@ export const commonElectronExposure: DefenseModule = {
   },
 
   async diagnose(target: Target): Promise<Finding[]> {
-    const platform = target.platform;
+    const kit = findingKit(ID, target.platform, THREATS);
     const listing = await listMembers(target.path);
     if (!listing) {
-      return [findingKit(ID, platform, THREATS).targetMissing(target.path)];
+      return [kit.targetMissing(target.path)];
     }
 
     const asars = findMembers(listing, /(^|\/)resources\/app\.asar$|(^|\/)app\.asar$/);
@@ -69,32 +62,32 @@ export const commonElectronExposure: DefenseModule = {
     const findings: Finding[] = [];
 
     if (unpackedPkg.length) {
-      findings.push({
-        id: `${ID}.unpacked-source`,
-        title: "Application source ships unpacked (resources/app)",
-        platform,
-        severity: "high",
-        description:
-          "The app's JavaScript is a plain directory next to the executable — readable and editable with a text editor, no extraction step at all.",
-        threats: THREATS,
-        evidence: unpackedPkg.map((m) => m.name).slice(0, 5),
-        remediation: "Package with asar (electron-builder/forge default) and add bytecode/obfuscation for sensitive code.",
-      });
+      findings.push(
+        kit.make({
+          suffix: "unpacked-source",
+          title: "Application source ships unpacked (resources/app)",
+          severity: "high",
+          description:
+            "The app's JavaScript is a plain directory next to the executable — readable and editable with a text editor, no extraction step at all.",
+          evidence: unpackedPkg.map((m) => m.name).slice(0, 5),
+          remediation: "Package with asar (electron-builder/forge default) and add bytecode/obfuscation for sensitive code.",
+        }),
+      );
     }
 
     for (const m of asars.slice(0, 5)) {
       const buf = await m.read();
       const asar = buf ? parseAsar(buf) : null;
       if (!asar) {
-        findings.push({
-          id: `${ID}.asar-unreadable`,
-          title: "app.asar could not be parsed",
-          platform,
-          severity: "info",
-          description: `${m.name} is not a valid asar (it may be encrypted/custom-packed, which is good, or truncated).`,
-          threats: THREATS,
-          evidence: [m.name],
-        });
+        findings.push(
+          kit.make({
+            suffix: "asar-unreadable",
+            title: "app.asar could not be parsed",
+            severity: "info",
+            description: `${m.name} is not a valid asar (it may be encrypted/custom-packed, which is good, or truncated).`,
+            evidence: [m.name],
+          }),
+        );
         continue;
       }
       const maps = asar.entries.filter((e) => e.path.endsWith(".map"));
@@ -102,53 +95,46 @@ export const commonElectronExposure: DefenseModule = {
       const jsCount = asar.entries.filter((e) => /\.(c|m)?js$/.test(e.path)).length;
 
       if (maps.length) {
-        findings.push({
-          id: `${ID}.source-maps`,
-          title: `Source maps shipped inside app.asar (${maps.length})`,
-          platform,
-          severity: "high",
-          description:
-            "Source maps embed the original, un-minified source. Extracting the asar and loading them restores your TypeScript/JS with names and comments.",
-          threats: THREATS,
-          evidence: maps.slice(0, 8).map((e) => `${m.name}:${e.path}`),
-          remediation: "Disable source maps for production builds and exclude *.map from the packaged files.",
-        });
+        findings.push(
+          kit.make({
+            suffix: "source-maps",
+            title: `Source maps shipped inside app.asar (${maps.length})`,
+            severity: "high",
+            description:
+              "Source maps embed the original, un-minified source. Extracting the asar and loading them restores your TypeScript/JS with names and comments.",
+            evidence: maps.slice(0, 8).map((e) => `${m.name}:${e.path}`),
+            remediation: "Disable source maps for production builds and exclude *.map from the packaged files.",
+          }),
+        );
       }
       findings.push(
         bytecode.length
-          ? {
-              id: `${ID}.bytecode`,
+          ? kit.make({
+              suffix: "bytecode",
               title: "V8 bytecode (.jsc) present in app.asar",
-              platform,
               severity: "info",
               description: "Some code is compiled to V8 bytecode, which is considerably harder to read than JavaScript. Verify sensitive logic is actually covered.",
-              threats: THREATS,
               evidence: bytecode.slice(0, 5).map((e) => e.path),
-            }
-          : {
-              id: `${ID}.asar-plain`,
+            })
+          : kit.make({
+              suffix: "asar-plain",
               title: `app.asar is a plain archive (${jsCount} JS file(s))`,
-              platform,
               severity: "medium",
               description:
                 "asar is packaging, not protection: `npx asar extract` yields every file verbatim, so the app's logic and any embedded values are readable.",
-              threats: THREATS,
               evidence: [m.name],
               remediation:
                 "Minify/obfuscate sensitive bundles or compile them to V8 bytecode, enable Electron Fuses, and keep secrets server-side. `are protect --module common.electron-exposure` emits a checklist.",
-            },
+            }),
       );
     }
     return findings;
   },
 
-  async protect(_target: Target, options: ProtectOptions): Promise<ProtectResult> {
-    const written = await emitFiles(options, ["common", "electron-exposure"], { "ELECTRON-HARDENING.md": GUIDE });
-    return {
-      moduleId: ID,
-      summary: "Emitted an Electron hardening checklist (source maps, bytecode, Fuses, renderer lockdown).",
-      written,
-      manualSteps: ["Enable Electron Fuses and disable source maps in production builds."],
-    };
-  },
+  protect: emitProtect(ID, {
+    subdir: ["common", "electron-exposure"],
+    files: { "ELECTRON-HARDENING.md": GUIDE },
+    summary: "Emitted an Electron hardening checklist (source maps, bytecode, Fuses, renderer lockdown).",
+    manualSteps: ["Enable Electron Fuses and disable source maps in production builds."],
+  }),
 };

@@ -1,12 +1,7 @@
-import { emitFiles, guardTarget, scanSource } from "../../engine/scan.js";
+import { findingKit } from "../../core/finding.js";
+import { emitProtect, requireSourceDir, scanSource } from "../../engine/scan.js";
 import { tool } from "../../toolbelt/index.js";
-import type {
-  DefenseModule,
-  Finding,
-  ProtectOptions,
-  ProtectResult,
-  Target,
-} from "../../core/types.js";
+import type { DefenseModule, Finding, Target } from "../../core/types.js";
 
 /**
  * Android — APK packing (fuin integration).
@@ -19,7 +14,9 @@ import type {
  */
 
 const FUIN = tool("fuin")!;
+const ID = "android.apk-packing";
 const THREATS = FUIN.counters;
+const kit = findingKit(ID, "android", THREATS);
 
 const SCRIPT = `#!/usr/bin/env bash
 # are-pack.sh — emitted by ARE. Packs a release APK with fuin.
@@ -61,7 +58,7 @@ encrypts the DEX/.so/assets so they aren't readable at rest at all.
 `;
 
 export const androidApkPacking: DefenseModule = {
-  id: "android.apk-packing",
+  id: ID,
   name: "Android APK packing",
   platform: "android",
   description:
@@ -73,60 +70,47 @@ export const androidApkPacking: DefenseModule = {
   },
 
   async diagnose(target: Target): Promise<Finding[]> {
-    const guard = await guardTarget(
-      target,
-      this.id,
-      "android",
-      THREATS,
-      "Point ARE at the app's source directory (packing itself runs on the built APK).",
-    );
+    const guard = await requireSourceDir(target, kit, "Point ARE at the app's source directory (packing itself runs on the built APK).");
     if (guard) return [guard];
 
     const scan = await scanSource(target.path, ["fuin", "fuin-pack", "fuin.json"]);
     if (scan.matched.length > 0) {
       return [
-        {
-          id: `${this.id}.present`,
+        kit.make({
+          suffix: "present",
           title: "APK packing appears configured",
-          platform: "android",
           severity: "info",
           description:
             "Found references to fuin. Confirm packing runs on the release pipeline after R8 and that the packed APK is re-signed and tested across devices.",
-          threats: THREATS,
           evidence: scan.matched.slice(0, 20),
-        },
+        }),
       ];
     }
 
     return [
-      {
-        id: `${this.id}.recommended`,
+      kit.make({
+        suffix: "recommended",
         title: "Release APK not packed",
-        platform: "android",
         severity: "low",
         description:
           "No APK packer was detected. R8 obfuscates names but the DEX bytecode, native libraries and assets still ship in the clear and can be extracted directly with apktool. A packer encrypts them at rest, raising the cost of static unpacking.",
-        threats: THREATS,
         evidence: [`scanned ${scan.filesScanned} source file(s), 0 matched`],
-        remediation: `Run \`are protect --module ${this.id}\` for a fuin pack recipe (${FUIN.repo}).`,
-      },
+        remediation: `Run \`are protect --module ${ID}\` for a fuin pack recipe (${FUIN.repo}).`,
+      }),
     ];
   },
 
-  async protect(_target: Target, options: ProtectOptions): Promise<ProtectResult> {
-    const written = await emitFiles(options, ["android", "apk-packing"], {
+  protect: emitProtect(ID, {
+    subdir: ["android", "apk-packing"],
+    files: {
       "are-pack.sh": SCRIPT,
       "README.md": README,
-    });
-    return {
-      moduleId: this.id,
-      summary: "Emitted a fuin packing recipe (are-pack.sh) and integration notes.",
-      written,
-      manualSteps: [
-        `Install fuin (CLI or Docker): ${FUIN.repo}`,
-        "Pack the release APK AFTER R8: `./are-pack.sh app-release.apk app-protected.apk`.",
-        "Re-sign and zipalign the packed APK, then verify install/startup across devices.",
-      ],
-    };
-  },
+    },
+    summary: "Emitted a fuin packing recipe (are-pack.sh) and integration notes.",
+    manualSteps: [
+      `Install fuin (CLI or Docker): ${FUIN.repo}`,
+      "Pack the release APK AFTER R8: `./are-pack.sh app-release.apk app-protected.apk`.",
+      "Re-sign and zipalign the packed APK, then verify install/startup across devices.",
+    ],
+  }),
 };

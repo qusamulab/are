@@ -6,7 +6,7 @@ function esc(s: string): string {
 }
 
 /** Minimal self-contained dashboard (no scripts, auto-refresh via meta). */
-export function dashboardHtml(events: ThreatEvent[]): string {
+export function dashboardHtml(events: readonly ThreatEvent[]): string {
   const s = summarize(events);
   const rows = (m: Record<string, number>) =>
     Object.entries(m)

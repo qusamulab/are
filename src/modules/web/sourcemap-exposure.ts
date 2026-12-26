@@ -1,6 +1,7 @@
+import { findingKit } from "../../core/finding.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { guardTarget, walkSource } from "../../engine/scan.js";
+import { requireSourceDir, walkSource } from "../../engine/scan.js";
 import type { DefenseModule, Finding, Target } from "../../core/types.js";
 
 /**
@@ -14,7 +15,9 @@ import type { DefenseModule, Finding, Target } from "../../core/types.js";
  * source maps in production.
  */
 
+const ID = "web.sourcemap-exposure";
 const THREATS = ["source map recovery", "DevTools Sources", "REA sourceMaps"];
+const kit = findingKit(ID, "web", THREATS);
 
 /** Build-config settings that emit source maps in a production build. */
 const PROD_SOURCEMAP_CONFIG = [
@@ -25,7 +28,7 @@ const PROD_SOURCEMAP_CONFIG = [
 ];
 
 export const webSourcemapExposure: DefenseModule = {
-  id: "web.sourcemap-exposure",
+  id: ID,
   name: "Web source-map exposure",
   platform: "web",
   description:
@@ -37,13 +40,7 @@ export const webSourcemapExposure: DefenseModule = {
   },
 
   async diagnose(target: Target): Promise<Finding[]> {
-    const guard = await guardTarget(
-      target,
-      this.id,
-      "web",
-      THREATS,
-      "Point ARE at the built output directory (e.g. dist/) and/or your project source.",
-    );
+    const guard = await requireSourceDir(target, kit, "Point ARE at the built output directory (e.g. dist/) and/or your project source.");
     if (guard) return [guard];
 
     const findings: Finding[] = [];
@@ -53,18 +50,18 @@ export const webSourcemapExposure: DefenseModule = {
       extensions: new Set([".map"]),
     });
     if (mapFiles.length > 0) {
-      findings.push({
-        id: `${this.id}.map-files`,
-        title: "Source-map files present in output",
-        platform: "web",
-        severity: "high",
-        description:
-          "Source-map (.map) files were found. If these ship to production, anyone can reconstruct your original, un-minified source — including names and comments — directly from the browser.",
-        threats: THREATS,
-        evidence: mapFiles.map((f) => path.relative(target.path, f)).slice(0, 20),
-        remediation:
-          "Do not deploy .map files. Either disable source maps for the production build or upload them only to your error-tracking service (and block them at the CDN).",
-      });
+      findings.push(
+        kit.make({
+          suffix: "map-files",
+          title: "Source-map files present in output",
+          severity: "high",
+          description:
+            "Source-map (.map) files were found. If these ship to production, anyone can reconstruct your original, un-minified source — including names and comments — directly from the browser.",
+          evidence: mapFiles.map((f) => path.relative(target.path, f)).slice(0, 20),
+          remediation:
+            "Do not deploy .map files. Either disable source maps for the production build or upload them only to your error-tracking service (and block them at the CDN).",
+        }),
+      );
     }
 
     // 2. sourceMappingURL comments in shipped JS/CSS + prod source-map config.
@@ -92,47 +89,45 @@ export const webSourcemapExposure: DefenseModule = {
     }
 
     if (withComment.length > 0) {
-      findings.push({
-        id: `${this.id}.mapping-url`,
-        title: "sourceMappingURL comments in shipped assets",
-        platform: "web",
-        severity: "high",
-        description:
-          "Assets contain sourceMappingURL references (or inline data: maps). The browser DevTools will offer the original source whenever the referenced map is reachable.",
-        threats: THREATS,
-        evidence: withComment.slice(0, 20),
-        remediation:
-          "Strip sourceMappingURL from production assets (e.g. hidden source maps) and ensure the maps themselves are not deployed.",
-      });
+      findings.push(
+        kit.make({
+          suffix: "mapping-url",
+          title: "sourceMappingURL comments in shipped assets",
+          severity: "high",
+          description:
+            "Assets contain sourceMappingURL references (or inline data: maps). The browser DevTools will offer the original source whenever the referenced map is reachable.",
+          evidence: withComment.slice(0, 20),
+          remediation:
+            "Strip sourceMappingURL from production assets (e.g. hidden source maps) and ensure the maps themselves are not deployed.",
+        }),
+      );
     }
 
     if (prodConfig.length > 0) {
-      findings.push({
-        id: `${this.id}.build-config`,
-        title: "Build config emits source maps",
-        platform: "web",
-        severity: "medium",
-        description:
-          "A build configuration appears to emit source maps. Confirm this applies only to development, or use hidden source maps uploaded to your error tracker rather than deployed.",
-        threats: THREATS,
-        evidence: prodConfig.slice(0, 20),
-        remediation:
-          "Set the bundler's production source-map option to false or 'hidden' and upload maps out-of-band.",
-      });
+      findings.push(
+        kit.make({
+          suffix: "build-config",
+          title: "Build config emits source maps",
+          severity: "medium",
+          description:
+            "A build configuration appears to emit source maps. Confirm this applies only to development, or use hidden source maps uploaded to your error tracker rather than deployed.",
+          evidence: prodConfig.slice(0, 20),
+          remediation:
+            "Set the bundler's production source-map option to false or 'hidden' and upload maps out-of-band.",
+        }),
+      );
     }
 
     if (findings.length === 0) {
       return [
-        {
-          id: `${this.id}.clean`,
+        kit.make({
+          suffix: "clean",
           title: "No shipped source maps detected",
-          platform: "web",
           severity: "info",
           description:
             "No .map files, sourceMappingURL comments or production source-map build settings were found. Re-run against your actual build output (dist/) to confirm nothing leaks at deploy time.",
-          threats: THREATS,
           evidence: [`scanned ${codeFiles.length} asset(s), ${mapFiles.length} map file(s)`],
-        },
+        }),
       ];
     }
 

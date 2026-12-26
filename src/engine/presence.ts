@@ -1,4 +1,4 @@
-import { findingKit, protectHint } from "../core/finding.js";
+import { findingKit, protectHint, type FindingKit } from "../core/finding.js";
 import type { DefenseModule, Finding, Platform, Severity, Target } from "../core/types.js";
 import { emitProtect, type EmitSpec } from "./emit.js";
 import { inspectTarget } from "./target.js";
@@ -9,19 +9,23 @@ import { scanTarget, scannedLabel } from "./units.js";
  * class of client-side defense, and if not, emit it?" — as a declaration.
  */
 
-/** Classify a target path; returns a short-circuit Finding when it isn't a source directory. */
-export async function guardTarget(
+/** For checks that read a source tree: the notice to return when the target isn't a directory, else null. */
+export async function requireSourceDir(target: Target, kit: FindingKit, nonDirHint: string): Promise<Finding | null> {
+  const info = await inspectTarget(target.path);
+  if (!info.exists) return kit.targetMissing(target.path);
+  if (!info.isDirectory) return kit.needsSource(nonDirHint);
+  return null;
+}
+
+/** {@link requireSourceDir} without a kit. Kept for plugins written against it; new code should bind a `findingKit`. */
+export function guardTarget(
   target: Target,
   moduleId: string,
   platform: Platform,
   threats: string[],
   nonDirHint: string,
 ): Promise<Finding | null> {
-  const info = await inspectTarget(target.path);
-  const kit = findingKit(moduleId, platform, threats);
-  if (!info.exists) return kit.targetMissing(target.path);
-  if (!info.isDirectory) return kit.needsSource(nonDirHint);
-  return null;
+  return requireSourceDir(target, findingKit(moduleId, platform, threats), nonDirHint);
 }
 
 export interface PresenceModuleConfig {
@@ -72,7 +76,7 @@ export function presenceModule(config: PresenceModuleConfig): DefenseModule {
       if (scan.kind === "missing") return [kit.targetMissing(target.path)];
       if (!scan.scannable) {
         const description = scan.hint ? `Could not inspect ${scan.kind} artifact: ${scan.hint}. ${nonDirHint}` : nonDirHint;
-        return [kit.info("unsupported-target", "Target could not be inspected", description)];
+        return [kit.unsupportedTarget(description)];
       }
       if (scan.result.matched.length === 0) {
         return [
