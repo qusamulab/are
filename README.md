@@ -50,12 +50,12 @@ tooling. Highlights per platform (the full, generated list is [docs/modules.md](
 | Platform | Modules |
 |----------|---------|
 | **Android** | `frida-detection`, `root-detection`, `debugger-detection`, `dex-obfuscation-check` (+ CI gate), `repackage-detection`, `apk-packing` |
-| **iOS** | `jailbreak-detection`, `debugger-detection`, `class-dump-exposure` |
+| **iOS** | `app-config` (App Transport Security, file sharing, URL schemes), `jailbreak-detection`, `debugger-detection`, `class-dump-exposure` |
 | **HarmonyOS** | `app-config` (debug build, exported abilities, cleartext), `arkguard-obfuscation`, `ssl-pinning` |
 | **macOS** | `anti-debug`, `symbol-exposure`, `codesign-check` |
 | **Windows** | `anti-debug`, `integrity-check`, `dotnet-obfuscation-check` |
 | **web** | `sourcemap-exposure`, `js-obfuscation-check`, `devtools-detection` |
-| **embedded** | `firmware-encryption` (entropy, carvable filesystems), `rootfs-exposure` (carves SquashFS/CramFS: baked-in keys, debug tools, setuid), `debug-surface` (accounts, telnetd, U-Boot console), `secure-boot`, `debug-port-lockdown` |
+| **embedded** | `firmware-encryption` (entropy, carvable filesystems), `rootfs-exposure` (carves SquashFS/CramFS/JFFS2/UBIFS: baked-in keys, debug tools, setuid), `debug-surface` (accounts, telnetd, U-Boot console), `secure-boot`, `debug-port-lockdown` |
 | **common** | `hook-detection`, `value-encryption`, `kagura-obfuscation` |
 
 ### Toolbelt — integrating real hardening tools
@@ -122,11 +122,12 @@ are diagnose ./path/to/webapp/dist --platform web --json
 
 # …or point it straight at a packaged artifact — platform is auto-detected
 are diagnose ./app-release.apk          # → android (scans classes.dex, lib/*.so, manifest)
+are diagnose ./app-release.aab          # → android (app bundle: every module's manifest, dex and libs)
 are diagnose ./MyApp.ipa                # → ios
 are diagnose ./game.exe                 # → windows (PE strings)
 are diagnose ./libnative.so             # → ELF strings
 are diagnose ./entry-default-signed.hap # → harmonyos (module.json, .abc, libs/*.so)
-are diagnose ./firmware.bin             # → embedded (also .hex/.uf2/.img/.squashfs; entropy, carves the rootfs)
+are diagnose ./firmware.bin             # → embedded (also .hex/.uf2/.img/.squashfs/.ubi/.jffs2; entropy, carves the rootfs)
 
 # Prove pinning works: record the device side of a session through mitmproxy/Burp as pcap
 are pinning ./mitm.pcap --fail-on-bypass          # per host: bypassed / enforced / inconclusive
@@ -176,13 +177,13 @@ During development you can skip the build step with `npm run dev -- <args>`
 Implemented and usable end-to-end:
 
 - **All four pillars** — `diagnose`, `protect`, `verify`, `monitor` — plus `list`, `tools`, `pinning` and `diff`.
-- **52 modules** across Android, iOS, HarmonyOS, macOS, Windows, web, embedded
+- **53 modules** across Android, iOS, HarmonyOS, macOS, Windows, web, embedded
   and common, each with `diagnose` and (where it applies) `protect`.
 - **Source *and* packaged-artifact inspection** — point ARE at a source/build
   tree or straight at a `.apk`/`.aab`/`.ipa`/`.hap`/`.exe`/`.dll`/Mach-O/`.so`
   or a firmware image (`.bin`/`.hex`/`.uf2`/`.img`); a dependency-free ZIP reader
-  + strings scanner inspects the relevant members, SquashFS/CramFS root
-  filesystems are carved out of firmware so file-level checks run on them, and
+  + strings scanner inspects the relevant members, SquashFS/CramFS/JFFS2/UBIFS root
+  filesystems (UBI volumes included) are carved out of firmware so file-level checks run on them, and
   the platform is auto-detected from the artifact.
 - **Capture-based pinning evidence** — `are pinning` / `diagnose --capture` read a
   pcap/pcapng recorded through an intercepting proxy and decide, per host, whether
@@ -192,6 +193,8 @@ Implemented and usable end-to-end:
 - **`are verify`** — measures what a reverse engineer can still recover from a built artifact, before vs after hardening.
 - **CI gating** — `--fail-on <severity>`, `--max-score`, `--baseline` (fail only on regressions), `are.config.json`, `.areignore`, ES-module plugins, and `are init`. Exit codes: `1` gate failed, `2` usage/config error.
 - **Runtime & secret coverage** — Unity/IL2CPP, Flutter, Electron (asar), WebAssembly, CSP, secret leaks (always redacted), SSL pinning, keychain exposure.
+- **OWASP MASVS mapping** — on Android, iOS and HarmonyOS targets, every finding names the MASVS v2.1.0
+  controls it is about, and each report sums up where gaps were found, what was checked and what wasn't.
 - **Reports** as text, `--json`, `--sarif` (GitHub Code Scanning) and `--html`.
 - A module-linked **toolbelt** (qusamulab, third-party free/commercial, platform
   attestation) so each finding points to a concrete fix.

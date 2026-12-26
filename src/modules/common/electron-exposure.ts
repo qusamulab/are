@@ -82,6 +82,7 @@ export const commonElectronExposure: DefenseModule = {
         findings.push(
           kit.make({
             suffix: "asar-unreadable",
+            inconclusive: true,
             title: "app.asar could not be parsed",
             severity: "info",
             description: `${m.name} is not a valid asar (it may be encrypted/custom-packed, which is good, or truncated).`,

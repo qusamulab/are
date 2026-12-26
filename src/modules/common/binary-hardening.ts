@@ -79,7 +79,7 @@ async function collectBinaries(target: Target): Promise<NamedFacts[] | null> {
     add(path.basename(target.path), await loadArtifact(target.path));
   }
   if (kind === "firmware") {
-    // Executables and libraries of the carved SquashFS/CramFS rootfs.
+    // Executables and libraries of the carved rootfs.
     for (const f of rootfsFiles(await loadFirmware(target.path))) {
       if (out.length >= MAX_BINARIES) break;
       if (f.entry.size < 64 || f.entry.size > MAX_BINARY_BYTES) continue;
@@ -250,7 +250,7 @@ export const commonBinaryHardening: DefenseModule = {
     if (binaries === null) return [kit.targetMissing(target.path)];
     if (binaries.length === 0) {
       return [
-        kit.info(
+        kit.notice(
           "no-binaries",
           "No native binaries found",
           "No ELF/Mach-O/PE binaries were found. Point ARE at a built artifact (.apk/.ipa/.hap/.exe/.so, a Linux firmware image) or a build output directory to check binary hardening.",

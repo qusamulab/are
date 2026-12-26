@@ -66,6 +66,7 @@ async function diagnoseApk(id: string, apkPath: string): Promise<Finding[]> {
     return [
       kit.make({
         suffix: "insufficient-classes",
+        inconclusive: true,
         title: "Too few app classes to measure obfuscation",
         severity: "info",
         description: `Found ${m.total} class(es) in the DEX files, ${m.inScope} in scope. Nothing meaningful to measure (or the code is packed/encrypted).`,
@@ -139,6 +140,7 @@ export const androidDexObfuscationCheck: DefenseModule = {
       return [
         kit.make({
           suffix: "no-gradle",
+          inconclusive: true,
           title: "No Gradle build files found",
           severity: "info",
           description:

@@ -120,14 +120,7 @@ export const commonSecretLeak: DefenseModule = {
       return [kit.targetMissing(target.path)];
     }
     if (!loaded.scannable) {
-      return [
-        kit.make({
-          suffix: "unsupported-target",
-          title: "Target could not be inspected",
-          severity: "info",
-          description: loaded.hint ?? "Point ARE at a source/build directory or a packaged artifact.",
-        }),
-      ];
+      return [kit.unsupportedTarget(loaded.hint ?? "Point ARE at a source/build directory or a packaged artifact.")];
     }
 
     // class → distinct secret key → { label, redacted, where[] }

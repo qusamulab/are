@@ -79,7 +79,7 @@ const MAX_ROOTFS_UNIT_BYTES = 16 * 1024 * 1024;
 
 /**
  * A firmware image's units: the image's own strings plus one unit per file of
- * every carved SquashFS/CramFS (text as-is, binaries as extracted strings), so
+ * every carved filesystem (text as-is, binaries as extracted strings), so
  * indicator and secret scans see /etc, init scripts and daemons that are
  * compressed — and therefore invisible — in the raw image.
  */

@@ -3,6 +3,7 @@ import { errorMessage } from "../core/text.js";
 import { decompressLz4Block, decompressLzo1x } from "./lzfast.js";
 import { decompressLzmaAlone, decompressXz } from "./lzma.js";
 import { DEFAULT_CARVE_LIMITS, lazy, ReadBudget, type CarveLimits, type CarvedFs, type FsEntry } from "./rootfs.js";
+import { zstdDecompress } from "./zstd.js";
 
 /**
  * SquashFS 4.0 reader (little-endian, the only layout Linux has written since
@@ -31,10 +32,8 @@ function decompressorFor(name: string): Decompress | null {
       return (d, max) => decompressLz4Block(d, max);
     case "lzo":
       return (d, max) => decompressLzo1x(d, max);
-    case "zstd": {
-      const z = (zlib as unknown as { zstdDecompressSync?: (b: Buffer, o?: object) => Buffer }).zstdDecompressSync;
-      return z ? (d, max) => z(d, { maxOutputLength: max }) : null;
-    }
+    case "zstd":
+      return zstdDecompress;
     default:
       return null;
   }

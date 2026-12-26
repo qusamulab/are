@@ -21,8 +21,10 @@ For a directory the platform comes from `--platform` (or `are.config.json`).
 | `evidence` | what was seen (paths, counts; secrets redacted) |
 | `threats` | the RE tools/techniques this relates to |
 | `remediation` | usually a `protect` command or a tool from `are tools` |
+| `masvs` | the OWASP MASVS controls it is about (Android, iOS and HarmonyOS targets) |
 
-`info` findings confirm a defense is present; they never count against you.
+`info` findings confirm a defense is present, or say that a check couldn't judge this
+target (`inconclusive`, e.g. it needs the source tree). They never count against you.
 
 ## Exposure score
 The sum of severity weights (info 0, low 1, medium 3, high 7, critical 12). **Lower is

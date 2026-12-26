@@ -59,7 +59,7 @@ export interface ScanUnit {
 }
 
 /** Bundled app resources where configs, JS bundles and embedded secrets live. */
-const RESOURCE_MEMBER = /^(assets|res\/raw|www|resources\/rawfile|Payload\/[^/]+\.app)\/.+\.(json|js|mjs|txt|xml|plist|properties|ya?ml|env|cfg|conf|ini|html)$|(^|\/)\.env(\.|$)/i;
+const RESOURCE_MEMBER = /^((?:[^/]+\/)?(?:assets|res\/raw)|www|resources\/rawfile|Payload\/[^/]+\.app)\/.+\.(json|js|mjs|txt|xml|plist|properties|ya?ml|env|cfg|conf|ini|html)$|(^|\/)\.env(\.|$)/i;
 const MAX_RESOURCE_BYTES = 8 * 1024 * 1024;
 
 const EXT_KIND: Record<string, ArtifactKind> = {
@@ -86,6 +86,9 @@ const EXT_KIND: Record<string, ArtifactKind> = {
   ".squashfs": "firmware",
   ".sqfs": "firmware",
   ".cramfs": "firmware",
+  ".jffs2": "firmware",
+  ".ubi": "firmware",
+  ".ubifs": "firmware",
 };
 
 /** Members worth extracting strings from, by kind. */
@@ -93,9 +96,10 @@ const INTERESTING = {
   apk: (name: string) =>
     /\.(dex)$/i.test(name) ||
     /(^|\/)lib\/.*\.so$/i.test(name) ||
-    name === "AndroidManifest.xml" ||
-    /^res\/xml\/.+\.xml$/i.test(name) || // network_security_config etc.
-    name === "resources.arsc" ||
+    // At the root of an APK; under each module ("base/…") of an app bundle.
+    /^(?:AndroidManifest\.xml|[^/]+\/manifest\/AndroidManifest\.xml)$/.test(name) ||
+    /^(?:[^/]+\/)?res\/xml\/.+\.xml$/i.test(name) || // network_security_config etc.
+    /^(?:resources\.arsc|[^/]+\/resources\.pb)$/.test(name) ||
     /^META-INF\/.*\.(RSA|DSA|EC|SF|MF)$/i.test(name),
   ipa: (name: string) =>
     /Payload\/[^/]+\.app\/[^/]+$/i.test(name) || // main binary (no extension)

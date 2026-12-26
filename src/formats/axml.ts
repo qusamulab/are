@@ -40,7 +40,7 @@ const TYPE_INT_BOOLEAN = 0x12;
  * names in the string pool, but obfuscated/optimised APKs may blank them — the
  * resource ID is then the only reliable key.
  */
-const ATTR_BY_RES_ID: Record<number, string> = {
+export const ATTR_BY_RES_ID: Record<number, string> = {
   0x01010003: "name",
   0x01010006: "permission",
   0x0101000f: "debuggable",
@@ -152,7 +152,8 @@ export function parseAxml(buf: Buffer): XmlElementEvent[] {
 
 // ── text XML ───────────────────────────────────────────────────────────────
 
-function coerce(v: string): XmlValue {
+/** "true"/"false" as booleans; anything else as it is. */
+export function coerceXmlValue(v: string): XmlValue {
   if (v === "true") return true;
   if (v === "false") return false;
   return v;
@@ -181,7 +182,7 @@ export function parseTextXml(text: string): XmlElementEvent[] {
     attrRe.lastIndex = 0;
     while ((a = attrRe.exec(rawAttrs))) {
       const key = a[1].includes(":") ? a[1].split(":").pop()! : a[1];
-      attrs[key] = coerce(a[2] ?? a[3] ?? "");
+      attrs[key] = coerceXmlValue(a[2] ?? a[3] ?? "");
     }
     events.push({ type: "start", tag, attrs });
     if (selfClosing) events.push({ type: "end", tag, attrs: {} });

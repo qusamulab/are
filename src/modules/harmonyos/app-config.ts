@@ -118,7 +118,7 @@ export const harmonyosAppConfig: DefenseModule = {
     else if (t.kind === "source-dir") loaded = await fromSource(target.path);
     else return [kit.needsArtifact("Point ARE at a built .hap or a DevEco project directory.")];
     if (loaded.configs.length === 0) {
-      return [kit.info("no-config", "No module.json / module.json5 found", "Point ARE at a built .hap or a DevEco project directory.")];
+      return [kit.notice("no-config", "No module.json / module.json5 found", "Point ARE at a built .hap or a DevEco project directory.")];
     }
 
     const findings: Finding[] = [];

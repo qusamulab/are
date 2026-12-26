@@ -119,6 +119,11 @@ authoritative rather than heuristic.
 - [x] Engine refactor: per-run scan sessions (shared target reads, scoped exclusions), single platform/severity definitions, `findingKit`, shared project loading for CLI + MCP.
 - [ ] Real HAP fixtures (needs DevEco/hvigor) and a real-device pcap in `tests/conformance`.
 - [x] Firmware: carve SquashFS (gzip/xz/lzma/lzo/lz4/zstd) and CramFS in-process; the rootfs feeds every unit/member-based module, plus new `embedded.rootfs-exposure` (baked-in keys, debug tools, setuid, world-writable). Conformance against real `mksquashfs`/`xz`.
+- [x] Firmware: JFFS2 (both endiannesses), UBI volumes and UBIFS are extracted too. Checked byte for byte against OpenWrt release images.
+- [x] `ios.app-config`: Info.plist (XML or binary) for App Transport Security, file sharing and URL schemes.
+- [x] App bundles (`.aab`): the protobuf manifest and `base/…` resources are read directly.
+- [x] OWASP MASVS v2.1.0 mapping in JSON, SARIF, HTML and Markdown reports.
+- [ ] UBIFS journal replay, so a dump of a running device shows its latest state.
 
 ---
 

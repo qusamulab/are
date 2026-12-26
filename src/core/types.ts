@@ -6,6 +6,8 @@
  * how exposed it is to a given class of RE tooling, and can emit hardening for it.
  */
 
+import type { MasvsSummary } from "./masvs.js";
+
 /**
  * Every platform ARE knows, in display order. `common` = runtime defenses that
  * apply everywhere. This is the single source of truth: CLI flags, config,
@@ -92,6 +94,10 @@ export interface Finding {
   evidence?: string[];
   /** How to fix it — often the id of a protect action that resolves it. */
   remediation?: string;
+  /** The check could not judge this target (wrong kind of input, nothing to measure): neither a gap nor a confirmed defense. */
+  inconclusive?: boolean;
+  /** OWASP MASVS controls this is about ("MASVS-NETWORK-1"), on mobile targets. */
+  masvs?: string[];
 }
 
 /** Result of applying a protection to a target. */
@@ -146,4 +152,6 @@ export interface Report {
    */
   exposureScore: number;
   modulesRun: number;
+  /** What the run says about each OWASP MASVS control; mobile targets only. */
+  masvs?: MasvsSummary;
 }

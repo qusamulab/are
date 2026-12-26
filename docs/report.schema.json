@@ -23,6 +23,26 @@
     "generatedAt": { "type": "string", "format": "date-time" },
     "exposureScore": { "type": "number", "minimum": 0 },
     "modulesRun": { "type": "integer", "minimum": 0 },
+    "masvs": {
+      "type": "object",
+      "description": "What the run says about each OWASP MASVS control (mobile targets only). Not a compliance statement.",
+      "required": ["version", "controls"],
+      "properties": {
+        "version": { "type": "string" },
+        "controls": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "status", "findings"],
+            "properties": {
+              "id": { "type": "string", "pattern": "^MASVS-[A-Z]+-[0-9]+$" },
+              "status": { "enum": ["gap", "accepted", "no-gap", "not-assessed"] },
+              "findings": { "type": "array", "items": { "type": "string" }, "description": "Ids of the findings behind a gap or accepted status" }
+            }
+          }
+        }
+      }
+    },
     "findings": {
       "type": "array",
       "items": {
@@ -36,7 +56,9 @@
           "description": { "type": "string" },
           "threats": { "type": "array", "items": { "type": "string" } },
           "evidence": { "type": "array", "items": { "type": "string" }, "description": "Secrets are always redacted" },
-          "remediation": { "type": "string" }
+          "remediation": { "type": "string" },
+          "inconclusive": { "type": "boolean", "description": "The check could not judge this target; neither a gap nor a confirmed defense" },
+          "masvs": { "type": "array", "items": { "type": "string" }, "description": "OWASP MASVS controls the finding is about, e.g. MASVS-NETWORK-1 (mobile targets)" }
         }
       }
     }

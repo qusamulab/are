@@ -555,12 +555,12 @@ export function makePcapng(frames: Buffer[]): Buffer {
 /** A file tree for filesystem builders: string/Buffer = file, object = directory, `{ link }` = symlink. */
 export type FsTree = { [name: string]: string | Buffer | FsTree | { link: string } | { data: string | Buffer; mode: number } };
 
-type FsNode =
+export type FsNode =
   | { kind: "dir"; mode: number; children: [string, FsNode][] }
   | { kind: "file"; mode: number; data: Buffer }
   | { kind: "link"; target: string };
 
-function toNode(v: FsTree[string]): FsNode {
+export function toNode(v: FsTree[string]): FsNode {
   if (typeof v === "string" || Buffer.isBuffer(v)) return { kind: "file", mode: 0o644, data: Buffer.from(v) };
   if ("link" in v && typeof v.link === "string") return { kind: "link", target: v.link };
   if ("data" in v && "mode" in v && typeof v.mode === "number") return { kind: "file", mode: v.mode, data: Buffer.from(v.data as string | Buffer) };
@@ -782,4 +782,47 @@ export function makeCramfs(tree: FsTree): Buffer {
   sb.b.write("Compressed ROMFS", 16, "latin1");
   sb.b.write("Compressed", 48, "latin1");
   return Buffer.concat(chunks);
+}
+
+// ── Protobuf XML (app bundle manifests) ────────────────────────────────────
+
+export interface ProtoXmlElement {
+  tag: string;
+  /** `raw` attributes carry only their text, as aapt2 writes for values it doesn't compile. */
+  attrs?: Record<string, string | number | boolean | { raw: string } | { resourceId: number; value: boolean }>;
+  children?: ProtoXmlElement[];
+}
+
+/** Encode an element tree as an `aapt.pb.XmlNode`, the way `aapt2 --proto-format` stores a manifest. */
+export function makeProtoXml(root: ProtoXmlElement): Buffer {
+  const varint = (n: number | bigint): Buffer => {
+    const out: number[] = [];
+    let v = BigInt.asUintN(64, BigInt(n));
+    do {
+      out.push(Number(v & 0x7fn) | (v > 0x7fn ? 0x80 : 0));
+      v >>= 7n;
+    } while (v);
+    return Buffer.from(out);
+  };
+  const int = (field: number, n: number | bigint) => Buffer.concat([varint(field << 3), varint(n)]);
+  const bytes = (field: number, b: Buffer | string) => Buffer.concat([varint((field << 3) | 2), varint(Buffer.byteLength(b)), Buffer.from(b as string)]);
+  const attribute = (name: string, v: NonNullable<ProtoXmlElement["attrs"]>[string]): Buffer => {
+    const value = typeof v === "object" ? ("raw" in v ? v.raw : v.value) : v;
+    const parts = [bytes(1, "http://schemas.android.com/apk/res/android")];
+    parts.push(typeof v === "object" && "resourceId" in v ? int(5, v.resourceId) : bytes(2, name));
+    parts.push(bytes(3, String(value)));
+    if (typeof value === "boolean") parts.push(bytes(6, bytes(7, int(8, value ? 1 : 0))));
+    if (typeof value === "number") parts.push(bytes(6, bytes(7, int(6, value))));
+    return Buffer.concat(parts);
+  };
+  const node = (e: ProtoXmlElement): Buffer =>
+    bytes(
+      1,
+      Buffer.concat([
+        bytes(3, e.tag),
+        ...Object.entries(e.attrs ?? {}).map(([k, v]) => bytes(4, attribute(k, v))),
+        ...(e.children ?? []).map((c) => bytes(5, node(c))),
+      ]),
+    );
+  return node(root);
 }

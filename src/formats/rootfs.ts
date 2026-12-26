@@ -1,6 +1,6 @@
 /**
  * Shared shape for filesystems carved out of a firmware image (SquashFS,
- * CramFS), so modules can run over the extracted rootfs the same way they run
+ * CramFS, JFFS2, UBIFS), so modules can run over the extracted rootfs the same way they run
  * over a source tree or an APK's members.
  */
 
@@ -20,9 +20,11 @@ export interface FsEntry {
 }
 
 export interface CarvedFs {
-  kind: "SquashFS" | "CramFS";
+  kind: "SquashFS" | "CramFS" | "JFFS2" | "UBIFS";
   /** Offset of the filesystem in the decoded image. */
   offset: number;
+  /** UBI volume the filesystem lives in; `offset` is then where the UBI starts. */
+  volume?: string;
   /** Compression codec ("gzip", "xz", "lz4", "zstd", "lzma", "lzo"…). */
   compression: string;
   entries: FsEntry[];
