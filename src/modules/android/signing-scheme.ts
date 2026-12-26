@@ -37,6 +37,7 @@ export const androidSigningScheme: DefenseModule = {
       return [
         kit.make({
           suffix: "needs-apk",
+          inconclusive: true,
           title: "Signing scheme is checked on a built APK",
           severity: "info",
           description:
@@ -49,6 +50,7 @@ export const androidSigningScheme: DefenseModule = {
       return [
         kit.make({
           suffix: "aab",
+          inconclusive: true,
           title: "App bundle: Play re-signs delivered APKs",
           severity: "info",
           description:

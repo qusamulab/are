@@ -41,6 +41,7 @@ async function diagnoseAssembly(id: string, file: string): Promise<Finding[]> {
     return [
       kit.make({
         suffix: "not-managed",
+        inconclusive: true,
         title: "Not a .NET assembly",
         severity: "info",
         description: `${name} has no CLR header — it is native code. See common.binary-hardening instead.`,
@@ -103,6 +104,7 @@ export const windowsDotnetObfuscationCheck: DefenseModule = {
       return [
         kit.make({
           suffix: "no-project",
+          inconclusive: true,
           title: "No .NET project files found",
           severity: "info",
           description:

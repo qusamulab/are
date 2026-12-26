@@ -12,7 +12,7 @@ import { binaryFacts } from "../../formats/binfacts.js";
  * interruptible U-Boot console, unstripped symbols and leaked build-host paths.
  * Evidence is reported without the sensitive values themselves.
  *
- * When the image holds a SquashFS/CramFS rootfs, its text files (/etc/shadow,
+ * When the image holds a readable rootfs, its text files (/etc/shadow,
  * inittab, init scripts, CGI handlers) are read too: they are compressed, so
  * the raw image's strings never show them.
  */
@@ -181,7 +181,7 @@ export const embeddedDebugSurface: DefenseModule = {
   name: "Firmware debug & service surface",
   platform: "embedded",
   description:
-    "Finds empty/hashed account passwords, debug services, an interruptible bootloader, unstripped ELF symbols and build paths in a firmware image and its carved SquashFS/CramFS rootfs.",
+    "Finds empty/hashed account passwords, debug services, an interruptible bootloader, unstripped ELF symbols and build paths in a firmware image and its carved rootfs.",
   threats: THREATS,
 
   appliesTo: (t: Target) => t.platform === "embedded",

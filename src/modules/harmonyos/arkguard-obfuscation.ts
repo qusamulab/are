@@ -54,7 +54,7 @@ async function diagnoseHap(file: string): Promise<Finding[]> {
 
   const abc = zip.entries.filter((e) => /\.abc$/i.test(e.name));
   if (abc.length === 0) {
-    findings.push(kit.info("no-bytecode", "No Ark bytecode (.abc) found", "This package has no ets/*.abc; nothing for ArkGuard to protect."));
+    findings.push(kit.notice("no-bytecode", "No Ark bytecode (.abc) found", "This package has no ets/*.abc; nothing for ArkGuard to protect."));
     return findings;
   }
   const paths = new Set<string>();
@@ -101,7 +101,7 @@ async function diagnoseSource(root: string): Promise<Finding[]> {
     if (settings.length) configured.push({ where: path.relative(root, f), dir: path.dirname(f), settings });
   }
   if (profiles.length === 0) {
-    return [kit.info("no-build-profile", "No build-profile.json5 found", "Point ARE at the DevEco project root (with each module's build-profile.json5).")];
+    return [kit.notice("no-build-profile", "No build-profile.json5 found", "Point ARE at the DevEco project root (with each module's build-profile.json5).")];
   }
 
   const enabled = configured.flatMap((c) => c.settings.filter((s) => s.enabled).map((s) => ({ ...c, setting: s })));

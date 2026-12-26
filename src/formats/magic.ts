@@ -35,6 +35,14 @@ export function isPacketCapture(buf: Buffer): boolean {
   return be === 0xa1b2c3d4 || be === 0xd4c3b2a1 || be === 0xa1b23c4d || be === 0x4d3cb2a1 || be === 0x0a0d0d0a;
 }
 
+/** The magic plus the type of a node JFFS2 starts an erase block with (dirent, inode, clean marker, padding, summary). */
+const JFFS2_NODE_STARTS = new Set(
+  [0xe001, 0xe002, 0x2003, 0x2004, 0x2006].flatMap((type) => [
+    ((0x1985 << 16) | type) >>> 0, // big-endian flash
+    ((0x8519 << 16) | ((type & 0xff) << 8) | (type >>> 8)) >>> 0, // little-endian flash
+  ]),
+);
+
 /** Container/firmware headers commonly found at offset 0 of an embedded image. */
 export function sniffFirmwareHeader(buf: Buffer): string | null {
   if (buf.length < 4) return null;
@@ -45,6 +53,9 @@ export function sniffFirmwareHeader(buf: Buffer): string | null {
   if (ascii === "hsqs" || ascii === "sqsh") return "SquashFS";
   if (ascii === "UF2\n") return "UF2";
   if (be === 0x28cd3d45 || be === 0x453dcd28) return "CramFS";
+  if (ascii === "UBI#") return "UBI";
+  if (be === 0x31181006) return "UBIFS";
+  if (JFFS2_NODE_STARTS.has(be)) return "JFFS2";
   if (buf.length >= 8 && buf.toString("latin1", 0, 8) === "ANDROID!") return "Android boot image";
   return null;
 }

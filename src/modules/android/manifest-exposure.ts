@@ -3,6 +3,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { openZip } from "../../formats/artifact.js";
 import { parseAndroidXml } from "../../formats/axml.js";
+import { parseProtoXml } from "../../formats/protoxml.js";
 import { analyzeManifest, exposedComponents, type ManifestFacts } from "../../formats/manifest.js";
 import { emitProtect, inspectTarget, walkSource } from "../../engine/scan.js";
 import type { DefenseModule, Finding, Target } from "../../core/types.js";
@@ -14,8 +15,8 @@ import type { DefenseModule, Finding, Target } from "../../core/types.js";
  * `debuggable` flag means any device can attach jdwp and `run-as` into the app
  * sandbox; `allowBackup` lets `adb backup` pull private data; exported
  * components can be driven directly with `adb shell am`. This module reads the
- * manifest — compiled AXML straight out of an APK, or text from a source tree —
- * and reports those concrete exposures.
+ * manifest — compiled AXML straight out of an APK, protobuf out of an app
+ * bundle, or text from a source tree — and reports those concrete exposures.
  */
 
 const ID = "android.manifest-exposure";
@@ -24,9 +25,14 @@ const THREATS = ["jadx", "apktool", "adb backup", "run-as", "am start / intent i
 /** Manifests we should ignore in a source tree (tests, debug overlays). */
 const IGNORED_PATH = /[\\/](androidTest|test|debug)[\\/]/;
 
+/** An app bundle has one manifest per module ("base", then dynamic features). */
+const BUNDLE_MANIFEST = /^([^/]+)\/manifest\/AndroidManifest\.xml$/;
+
 interface LoadedManifest {
   where: string;
   facts: ManifestFacts;
+  /** A dynamic feature's manifest: it adds components but doesn't set app-wide flags. */
+  partial?: boolean;
 }
 
 async function loadManifests(target: Target): Promise<LoadedManifest[] | Finding> {
@@ -53,23 +59,26 @@ async function loadManifests(target: Target): Promise<LoadedManifest[] | Finding
     if (buf) {
       return [{ where: "AndroidManifest.xml (compiled)", facts: analyzeManifest(parseAndroidXml(buf)) }];
     }
-    if (zip.entries.some((e) => e.name === "base/manifest/AndroidManifest.xml")) {
-      return info(
-        "aab-manifest",
-        "AAB manifest is protobuf-encoded",
-        "App bundles store the manifest as protobuf, not AXML. Generate an APK with `bundletool build-apks --mode=universal` and point ARE at it.",
-      );
+    const bundled: LoadedManifest[] = [];
+    for (const entry of zip.entries) {
+      const module = BUNDLE_MANIFEST.exec(entry.name)?.[1];
+      const bytes = module ? await zip.readEntry(entry) : null;
+      if (!bytes) continue;
+      const facts = analyzeManifest(parseProtoXml(bytes));
+      // Google Play merges feature modules into the base one, whose <application> decides the app-wide flags.
+      const partial = module !== "base";
+      bundled.push({ where: `${entry.name} (app bundle)`, facts, partial });
     }
+    if (bundled.length) return bundled;
   }
-  return info(
+  return kit.notice(
     "no-manifest",
     "No AndroidManifest.xml found",
-    "Point ARE at an Android source tree or a built .apk.",
+    "Point ARE at an Android source tree or a built .apk/.aab.",
   );
 }
 
 const kit = findingKit(ID, "android", THREATS);
-const info = (suffix: string, title: string, description: string): Finding => kit.info(suffix, title, description);
 
 const HARDENED_MANIFEST = `<!-- manifest-hardening.xml — emitted by ARE.
      Merge these attributes into the <application> element of your release
@@ -121,7 +130,7 @@ export const androidManifestExposure: DefenseModule = {
   name: "Android manifest exposure",
   platform: "android",
   description:
-    "Reads the (compiled or source) AndroidManifest for debuggable, allowBackup, cleartext traffic and exported components.",
+    "Reads the AndroidManifest of an APK, app bundle or source tree for debuggable, allowBackup, cleartext traffic and exported components.",
   threats: THREATS,
 
   appliesTo(target: Target): boolean {
@@ -132,12 +141,12 @@ export const androidManifestExposure: DefenseModule = {
     const loaded = await loadManifests(target);
     if (!Array.isArray(loaded)) return [loaded];
     if (loaded.length === 0) {
-      return [info("no-manifest", "No AndroidManifest.xml found", "No non-test AndroidManifest.xml was found in the source tree.")];
+      return [kit.notice("no-manifest", "No AndroidManifest.xml found", "No non-test AndroidManifest.xml was found in the source tree.")];
     }
 
     const findings: Finding[] = [];
     const where = (pred: (f: ManifestFacts) => boolean) =>
-      loaded.filter((m) => pred(m.facts)).map((m) => m.where);
+      loaded.filter((m) => !m.partial && pred(m.facts)).map((m) => m.where);
 
     const debuggable = where((f) => f.debuggable === true);
     if (debuggable.length) {
@@ -189,9 +198,9 @@ export const androidManifestExposure: DefenseModule = {
       );
     }
 
-    const exposed = loaded.flatMap((m) =>
-      exposedComponents(m.facts).map((c) => `${c.kind} ${c.name}${c.exported === undefined ? " (implicit)" : ""}`),
-    );
+    const exposed = [
+      ...new Set(loaded.flatMap((m) => exposedComponents(m.facts).map((c) => `${c.kind} ${c.name}${c.exported === undefined ? " (implicit)" : ""}`))),
+    ];
     if (exposed.length) {
       findings.push(
         kit.make({

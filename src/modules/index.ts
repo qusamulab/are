@@ -36,6 +36,7 @@ import { harmonyosAppConfig } from "./harmonyos/app-config.js";
 import { harmonyosArkguardObfuscation } from "./harmonyos/arkguard-obfuscation.js";
 import { harmonyosSslPinning } from "./harmonyos/ssl-pinning.js";
 import { iosAppAttest } from "./ios/app-attest.js";
+import { iosAppConfig } from "./ios/app-config.js";
 import { iosClassDumpExposure } from "./ios/class-dump-exposure.js";
 import { iosDebuggerDetection } from "./ios/debugger-detection.js";
 import { iosJailbreakDetection } from "./ios/jailbreak-detection.js";
@@ -80,6 +81,7 @@ export const BUILTIN_MODULES: readonly DefenseModule[] = [
   iosClassDumpExposure,
   iosSslPinning,
   iosKeychainExposure,
+  iosAppConfig,
   iosAppAttest,
 
   // HarmonyOS — countering hdc / abc decompilers / MITM.

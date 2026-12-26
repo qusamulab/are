@@ -1,6 +1,7 @@
 import pc from "picocolors";
 import path from "node:path";
 import { appendFile, writeFile } from "node:fs/promises";
+import { shortControl } from "../core/masvs.js";
 import { moduleOfFinding } from "../core/finding.js";
 import { registry } from "../core/registry.js";
 import { loadProject, type Project } from "../ci/project.js";
@@ -29,6 +30,7 @@ export function printFinding(f: Finding): void {
   if (f.threats.length) console.log(pc.gray(`  threats: ${f.threats.join(", ")}`));
   if (f.evidence?.length) console.log(pc.gray(`  evidence: ${f.evidence.join(", ")}`));
   if (f.remediation) console.log(pc.green(`  fix: ${f.remediation}`));
+  if (f.masvs && f.severity !== "info") console.log(pc.gray(`  masvs: ${f.masvs.map(shortControl).join(", ")}`));
   // Surface concrete tools that remedy this finding's module (actionable only
   // when there's something to fix, so we skip info-level confirmations).
   if (f.severity !== "info") {

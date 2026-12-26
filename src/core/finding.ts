@@ -20,14 +20,18 @@ export interface FindingSpec {
   remediation?: string;
   /** Override the module's threats for this finding. */
   threats?: string[];
+  /** The check could not judge the target; see {@link Finding.inconclusive}. */
+  inconclusive?: boolean;
 }
 
 export interface FindingKit {
   readonly moduleId: string;
   /** Build a finding with the bound id prefix, platform and threats. */
   make(spec: FindingSpec): Finding;
-  /** Informational finding (a confirmation or a notice). */
+  /** Informational finding: a confirmed defense or a plain fact. */
   info(suffix: string, title: string, description: string, evidence?: string[]): Finding;
+  /** Informational finding saying the check could not judge the target. */
+  notice(suffix: string, title: string, description: string, evidence?: string[]): Finding;
   /** `<id>.target-missing` — the target path does not exist. */
   targetMissing(targetPath: string): Finding;
   /** `<id>.needs-source` — this check reads a source tree, not an artifact. */
@@ -56,18 +60,22 @@ export function findingKit(moduleId: string, platform: Platform, threats: string
     };
     if (spec.evidence !== undefined) f.evidence = spec.evidence;
     if (spec.remediation !== undefined) f.remediation = spec.remediation;
+    if (spec.inconclusive) f.inconclusive = true;
     return f;
   };
   const info = (suffix: string, title: string, description: string, evidence?: string[]) =>
     make({ suffix, title, severity: "info", description, evidence });
+  const notice = (suffix: string, title: string, description: string, evidence?: string[]) =>
+    make({ suffix, title, severity: "info", description, evidence, inconclusive: true });
   return {
     moduleId,
     make,
     info,
-    targetMissing: (p) => info("target-missing", "Target path not found", `Could not read target at ${p}.`),
-    needsSource: (hint) => info("needs-source", "Point ARE at the source directory", hint),
-    needsArtifact: (hint) => info("needs-artifact", "Point ARE at a built artifact", hint),
-    unsupportedTarget: (why) => info("unsupported-target", "Target could not be inspected", why),
+    notice,
+    targetMissing: (p) => notice("target-missing", "Target path not found", `Could not read target at ${p}.`),
+    needsSource: (hint) => notice("needs-source", "Point ARE at the source directory", hint),
+    needsArtifact: (hint) => notice("needs-artifact", "Point ARE at a built artifact", hint),
+    unsupportedTarget: (why) => notice("unsupported-target", "Target could not be inspected", why),
   };
 }
 

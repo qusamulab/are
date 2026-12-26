@@ -3,7 +3,7 @@ import pc from "picocolors";
 import path from "node:path";
 import { readFile, writeFile } from "node:fs/promises";
 import { registry } from "../../core/registry.js";
-import { toSarif, toHtml, toMarkdown } from "../../ci/report.js";
+import { masvsLine, toSarif, toHtml, toMarkdown } from "../../ci/report.js";
 import { diagnose, resolveTarget } from "../../engine/engine.js";
 import { parseSeverity, ConfigError, type AreConfig } from "../../ci/config.js";
 import { evaluateGate, parseBaseline, type GateResult } from "../../ci/gate.js";
@@ -136,6 +136,7 @@ function printReport(target: Target, report: Report, suppressed: Finding[], gate
   if (report.findings.length === 0) console.log(pc.gray("No findings.\n"));
   else report.findings.forEach(printFinding);
   console.log(pc.bold(`Exposure score: ${report.exposureScore}`) + pc.gray(`  (lower is better; from ${report.modulesRun} module(s))`));
+  if (report.masvs) console.log(pc.gray(masvsLine(report.masvs)));
   if (suppressed.length) console.log(pc.gray(`${suppressed.length} finding(s) suppressed by ignore rules.`));
   if (gate.diff) {
     const d = gate.diff;

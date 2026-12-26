@@ -11,6 +11,7 @@ import { measureRecoverability } from "../../src/verify/verify.js";
 import { readSquashfs } from "../../src/formats/squashfs.js";
 import { decompressLzmaAlone, decompressXz } from "../../src/formats/lzma.js";
 import { carveFilesystems } from "../../src/formats/firmware.js";
+import { parsePlist } from "../../src/formats/plist.js";
 import { embeddedRootfsExposure } from "../../src/modules/embedded/rootfs-exposure.js";
 import { randomBytes } from "node:crypto";
 import { symlink } from "node:fs/promises";
@@ -48,6 +49,16 @@ describe.skipIf(!SYSTEM_BINARY || !have("nm"))("real nm adversary", () => {
     const r = await runNm(SYSTEM_BINARY!);
     expect(r.status).toBe("ok");
     expect(typeof r.definedSymbols).toBe("number");
+  });
+});
+
+describe.skipIf(!have("plutil"))("real property lists converted by plutil", () => {
+  it("reads the binary and XML forms of a system Info.plist alike", () => {
+    const source = "/System/Library/CoreServices/Finder.app/Contents/Info.plist";
+    const convert = (form: string) => parsePlist(execFileSync("plutil", ["-convert", form, "-o", "-", source], { maxBuffer: 64 * 1024 * 1024 }));
+    const binary = convert("binary1");
+    expect(binary).toEqual(convert("xml1"));
+    expect(binary).toMatchObject({ CFBundleIdentifier: "com.apple.finder" });
   });
 });
 

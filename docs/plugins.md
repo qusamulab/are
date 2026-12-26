@@ -25,6 +25,10 @@ Rules checked at load (a bad plugin exits 2 with the reason): `id` matches
 `appliesTo()`, `diagnose()`. Finding ids should start with the module id so
 `--from-diagnosis` and baselines map them back.
 
+Two optional finding fields matter for reports: `masvs: ["MASVS-RESILIENCE-3"]` puts a
+finding under those OWASP MASVS controls (ARE doesn't know your module, so it can't add
+them), and `inconclusive: true` marks a notice that the check couldn't judge the target.
+
 Plugins run with full privileges, like any imported code — only list ones you trust.
 Helpers are exported from `dist/engine/scan.js`: `presenceModule` (declarative
 "is this defense present?" modules), `scanTarget` / `loadTargetUnits` /

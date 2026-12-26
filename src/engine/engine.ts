@@ -85,7 +85,7 @@ export async function diagnose(
   const kept: Finding[] = [];
   const suppressed: Finding[] = [];
   for (const f of findings) (matchesAny(f.id, ignore) ? suppressed : kept).push(f);
-  return { report: buildReport(target, sortFindings(kept), modules.length), suppressed };
+  return { report: buildReport(target, sortFindings(kept), modules.length, suppressed), suppressed };
 }
 
 /** Run one module; a module that throws becomes an info finding instead of failing the run. */
@@ -94,6 +94,6 @@ async function runModule(m: DefenseModule, target: Target): Promise<Finding[]> {
     return await m.diagnose(target);
   } catch (err) {
     const why = errorMessage(err);
-    return [findingKit(m.id, m.platform, m.threats).info("error", "Module failed", `${m.id} threw while diagnosing: ${why}`)];
+    return [findingKit(m.id, m.platform, m.threats).notice("error", "Module failed", `${m.id} threw while diagnosing: ${why}`)];
   }
 }

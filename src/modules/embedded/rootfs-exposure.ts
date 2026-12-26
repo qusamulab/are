@@ -7,8 +7,8 @@ import type { CarvedFs, FsEntry } from "../../formats/rootfs.js";
  * Embedded — what the extracted root filesystem hands an analyst.
  *
  * `binwalk -e` / `unblob` turn an unencrypted image into a directory tree in
- * seconds. This module does the same carve (SquashFS / CramFS, every common
- * codec) and inspects the *inventory* the way an attacker's first `find` does:
+ * seconds. This module does the same carve (SquashFS, CramFS, JFFS2,
+ * UBIFS, UBI volumes; every common codec) and inspects the *inventory* the way an attacker's first `find` does:
  * private keys baked into every unit, debugging and tracing tools left in the
  * image, setuid binaries and world-writable files. Content checks (passwords,
  * services, secrets, binary hardening) run on the same carve through
@@ -54,11 +54,11 @@ interface Hit {
 export function assessRootfs(view: FirmwareView): Finding[] {
   const summary = rootfsSummary(view);
   if (view.filesystems.length === 0) {
-    return [kit.info("no-rootfs", "No SquashFS/CramFS root filesystem found", "No carvable filesystem is visible in the image (an MCU image, an encrypted image, or a format this reader doesn't open).")];
+    return [kit.notice("no-rootfs", "No root filesystem found", "No carvable filesystem is visible in the image (an MCU image, an encrypted image, or a format this reader doesn't open).")];
   }
   const readable = view.filesystems.filter((f) => f.entries.length > 0);
   if (readable.length === 0) {
-    return [kit.info("unreadable", "Root filesystem found but not extracted", "A filesystem superblock is visible but its contents couldn't be read here. An attacker with the matching tool still can.", summary)];
+    return [kit.notice("unreadable", "Root filesystem found but not extracted", "A filesystem superblock is visible but its contents couldn't be read here. An attacker with the matching tool still can.", summary)];
   }
 
   const keys: Hit[] = [];
@@ -176,7 +176,7 @@ export const embeddedRootfsExposure: DefenseModule = {
   name: "Firmware root filesystem exposure",
   platform: "embedded",
   description:
-    "Carves SquashFS/CramFS root filesystems (gzip/xz/lzma/lzo/lz4/zstd) out of a firmware image and flags baked-in private keys, debug tools, setuid binaries and world-writable paths.",
+    "Carves SquashFS, CramFS, JFFS2 and UBIFS root filesystems, including those in UBI volumes, out of a firmware image and flags baked-in private keys, debug tools, setuid binaries and world-writable paths.",
   threats: THREATS,
 
   appliesTo: (t: Target) => t.platform === "embedded",
@@ -184,8 +184,8 @@ export const embeddedRootfsExposure: DefenseModule = {
   async diagnose(target: Target): Promise<Finding[]> {
     const t = await inspectTarget(target.path);
     if (!t.exists) return [kit.targetMissing(target.path)];
-    if (t.isDirectory) return [kit.needsArtifact("Point ARE at the firmware image (.bin/.img/.trx/.squashfs) you ship or put in OTA updates.")];
-    if (t.kind !== "firmware") return [kit.info("not-firmware", "Not a firmware image", `The target is a ${t.kind}, so there is no root filesystem to carve.`)];
+    if (t.isDirectory) return [kit.needsArtifact("Point ARE at the firmware image (.bin/.img/.trx/.squashfs/.ubi/.jffs2) you ship or put in OTA updates.")];
+    if (t.kind !== "firmware") return [kit.notice("not-firmware", "Not a firmware image", `The target is a ${t.kind}, so there is no root filesystem to carve.`)];
     return assessRootfs(await loadFirmware(target.path));
   },
 

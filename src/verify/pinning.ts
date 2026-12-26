@@ -278,7 +278,7 @@ export function pinningFindings(a: CaptureAnalysis, platform: Platform): Finding
   }
   if (unclear.length) {
     findings.push(
-      kit.info(
+      kit.notice(
         "capture-inconclusive",
         `Capture inconclusive for ${unclear.length} host(s)`,
         "These connections didn't get far enough to judge. Record the device side of the session and exercise the app until it makes requests.",
@@ -300,7 +300,7 @@ export function pinningFindings(a: CaptureAnalysis, platform: Platform): Finding
   }
   if (findings.length === 0) {
     findings.push(
-      kit.info(
+      kit.notice(
         "capture-no-tls",
         "No TLS connections in the capture",
         `Read ${a.packets} packet(s) and ${a.tcpConnections} TCP connection(s); none carried a TLS handshake (for the selected hosts, if --host was given).`,

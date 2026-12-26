@@ -18,7 +18,7 @@ const THREATS = ["binwalk", "unblob", "firmware-mod-kit", "Ghidra", "flash dump 
 const kit = findingKit(ID, "embedded", THREATS);
 
 /** Containers that hand an analyst a filesystem or a kernel directly. */
-const EXTRACTABLE = new Set(["SquashFS", "CramFS", "JFFS2", "UBI", "uImage", "FIT/device-tree", "Android boot image", "ELF"]);
+const EXTRACTABLE = new Set(["SquashFS", "CramFS", "JFFS2", "UBI", "UBIFS", "uImage", "FIT/device-tree", "Android boot image", "ELF"]);
 const COMPRESSED = new Set(["gzip", "xz", "LZMA"]);
 
 const hex = (n: number) => `0x${n.toString(16)}`;
@@ -33,7 +33,7 @@ const at = (list: Embedded[]) => list.slice(0, 12).map((e) => `${e.kind} @ ${hex
 export function assessImage(image: Buffer, encoding: string, embedded: Embedded[] = findEmbedded(image), carved: string[] = []): Finding[] {
   const profile = entropyProfile(image);
   const summary = `${encoding} image, ${image.length} B, ${profile.blocks} non-blank block(s), mean ${profile.mean.toFixed(2)} bits/byte, ${pct(profile.lowRatio)} low / ${pct(profile.highRatio)} high entropy`;
-  if (profile.blocks === 0) return [kit.info("blank", "Image is blank", "Every block is erased (0xFF) or zero padding.", [summary])];
+  if (profile.blocks === 0) return [kit.notice("blank", "Image is blank", "Every block is erased (0xFF) or zero padding.", [summary])];
 
   const findings: Finding[] = [];
   if (profile.lowRatio >= 0.2) {
